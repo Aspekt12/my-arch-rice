@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Toggle Mako Do-Not-Disturb mode and restore missed notifications
+set -euo pipefail
+
+is_dnd() {
+    makoctl mode 2>/dev/null | grep -qx "do-not-disturb"
+}
+
+case "${1:-toggle}" in
+    --pill)
+        if is_dnd; then
+            printf '{"text":"󰂛","tooltip":"<b>Notifications: DND ON</b>\\n<small>Left: Resume | Right: Restore last</small>","class":"dnd"}\n'
+        else
+            printf '{"text":"󰂚","tooltip":"<b>Notifications: Active</b>\\n<small>Left: Enable DND | Right: Restore last</small>","class":"normal"}\n'
+        fi
+        ;;
+    --history)
+        makoctl restore >/dev/null 2>&1 || true
+        ;;
+    toggle|--toggle)
+        makoctl mode -t do-not-disturb >/dev/null
+        if is_dnd; then
+            hyprctl notify -1 2000 "rgb(f7768e)" "Do Not Disturb: ON" >/dev/null 2>&1 || true
+        else
+            hyprctl notify -1 2000 "rgb(9ece6a)" "Notifications: Active" >/dev/null 2>&1 || true
+        fi
+        pkill -RTMIN+12 waybar 2>/dev/null || true
+        ;;
+esac

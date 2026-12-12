@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Tokyo Night Power & Session Menu
+
+B=$'\e[1;34m'
+C=$'\e[1;36m'
+P=$'\e[1;35m'
+G=$'\e[1;32m'
+Y=$'\e[1;33m'
+M=$'\e[1;31m'
+D=$'\e[2;37m'
+R=$'\e[0m'
+
+clear
+echo "${B}============================================================${R}"
+echo "${C}                  SESSION & POWER MENU${R}"
+echo "${B}============================================================${R}"
+echo ""
+echo "    ${Y}[1]${R}  󰌾  Lock screen        ${D}(hyprlock)${R}"
+echo "    ${Y}[2]${R}  󰤄  Sleep / Suspend    ${D}(systemctl suspend)${R}"
+echo "    ${Y}[3]${R}  󰗼  Exit Hyprland      ${D}(logout)${R}"
+echo "    ${Y}[4]${R}  󰜉  Reboot             ${D}(systemctl reboot)${R}"
+echo "    ${Y}[5]${R}  󰐥  Shutdown           ${D}(systemctl poweroff)${R}"
+echo ""
+echo "    ${Y}[q]${R}  Cancel"
+echo ""
+read -rp "${C}  Select action: ${R}" ch
+
+case "$ch" in
+    1) pidof hyprlock >/dev/null || hyprlock ;;
+    2) systemctl suspend ;;
+    3) command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()' ;;
+    4) systemctl reboot ;;
+    5) systemctl poweroff ;;
+    *) exit 0 ;;
+esac

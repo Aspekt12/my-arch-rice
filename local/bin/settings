@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Unified Tokyo Night Settings Hub (wraps ziuus/settings-tui + Arch/Hyprland rice modules)
+
+B=$'\e[1;34m'
+C=$'\e[1;36m'
+P=$'\e[1;35m'
+G=$'\e[1;32m'
+Y=$'\e[1;33m'
+D=$'\e[2;37m'
+W=$'\e[0;37m'
+R=$'\e[0m'
+
+if [[ "${1:-}" == "--system" ]]; then
+    exec "$HOME/.local/bin/settings-tui"
+fi
+
+while true; do
+    clear
+    echo "${B}======================================================================${R}"
+    echo "${C}                     ARCH & HYPRLAND SETTINGS HUB${R}"
+    echo "${B}======================================================================${R}"
+    echo ""
+    echo "  ${P}SYSTEM & HARDWARE${R}"
+    echo "    ${Y}[1]${R}  󰒓  System Control Center   ${D}(settings-tui: Audio, Services, Input, Theme)${R}"
+    echo "    ${Y}[2]${R}  󰍹  Displays & Monitors     ${D}(hypr-monitors / nwg-displays)${R}"
+    echo "    ${Y}[3]${R}  󰁹  Power & Performance     ${D}(TLP profiles, Turbo, Eco mode)${R}"
+    echo "    ${Y}[4]${R}  󰕾  Audio & MaxxAudio EQ    ${D}(Toggle EasyEffects / open pavucontrol)${R}"
+    echo ""
+    echo "  ${P}NETWORKING${R}"
+    echo "    ${Y}[5]${R}  󰤨  Wi-Fi Selector          ${D}(iwd / iwctl)${R}"
+    echo "    ${Y}[6]${R}  󰒃  VPN Manager             ${D}(WireGuard, OpenVPN, WARP, Proton)${R}"
+    echo "    ${Y}[7]${R}  󰂯  Bluetooth Devices       ${D}(bluetoothctl TUI)${R}"
+    echo ""
+    echo "  ${P}RICE & APPEARANCE${R}"
+    echo "    ${Y}[8]${R}  󰸉  Wallpaper Picker        ${D}(Tokyo Night collection via awww)${R}"
+    echo "    ${Y}[9]${R}  󰍛  System Monitor          ${D}(btop)${R}"
+    echo "    ${Y}[0]${R}  󰌌  Shortcuts Cheatsheet    ${D}(5-page guide)${R}"
+    echo ""
+    echo "  ${P}CONFIG FILES${R}"
+    echo "    ${Y}[e]${R}  Edit Hyprland config      ${D}(~/.config/hypr/hyprland.lua)${R}"
+    echo "    ${Y}[p]${R}  Power & Session Menu      ${D}(Lock, Sleep, Reboot, Shutdown)${R}"
+    echo "    ${Y}[q]${R}  Quit"
+    echo ""
+    read -rp "${C}  Select setting: ${R}" ch
+
+    case "${ch,,}" in
+        1) "$HOME/.local/bin/settings-tui" ;;
+        2) "$HOME/.local/bin/hypr-monitors" ;;
+        3) "$HOME/.local/bin/battery-mode" ;;
+        4)
+            clear
+            "$HOME/.local/bin/audio-eq" status || true
+            echo ""
+            echo "  ${Y}[1]${R} Toggle EasyEffects MaxxAudio EQ"
+            echo "  ${Y}[2]${R} Open EasyEffects GUI"
+            echo "  ${Y}[3]${R} Open pavucontrol"
+            read -rp "  ${C}Action: ${R}" ach
+            case "$ach" in
+                1) "$HOME/.local/bin/audio-eq" toggle ;;
+                2) setsid easyeffects >/dev/null 2>&1 & ;;
+                3) setsid pavucontrol >/dev/null 2>&1 & ;;
+            esac
+            ;;
+        5) "$HOME/.local/bin/wifi-menu" ;;
+        6) "$HOME/.local/bin/vpn-menu" ;;
+        7) "$HOME/.local/bin/bt-menu" ;;
+        8) "$HOME/.local/bin/wallpaper" ;;
+        9) command -v btop >/dev/null && btop || read -rp "Install btop first (Enter)..." _ ;;
+        0) "$HOME/.local/bin/hypr-cheatsheet" ;;
+        e) nano "$HOME/.config/hypr/hyprland.lua" && hyprctl reload ;;
+        p) "$HOME/.local/bin/power-menu" ;;
+        q|"") break ;;
+    esac
+done

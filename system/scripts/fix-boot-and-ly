@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+echo "==> 1. Fixing Ly Display Manager on TTY1 & wiping TTY before Ly draws..."
+systemctl disable getty@tty1.service 2>/dev/null || true
+systemctl disable ly@tty2.service 2>/dev/null || true
+systemctl enable ly@tty1.service
+
+mkdir -p /etc/systemd/system/ly@tty1.service.d
+cat <<'DROPIN' > /etc/systemd/system/ly@tty1.service.d/clean-tty.conf
+[Service]
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+DROPIN
+systemctl daemon-reload
+
+if [[ -f /etc/ly/config.ini ]]; then
+    sed -i 's/^#*\s*bg\s*=.*/bg = 0x001a1b26/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*fg\s*=.*/fg = 0x00c0caf5/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*border_fg\s*=.*/border_fg = 0x007aa2f7/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*error_fg\s*=.*/error_fg = 0x00f7768e/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*cmatrix_fg\s*=.*/cmatrix_fg = 0x007aa2f7/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*cmatrix_head_col\s*=.*/cmatrix_head_col = 0x017dcfff/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*bigclock\s*=.*/bigclock = en/' /etc/ly/config.ini || true
+fi
+
+echo "==> 2. Silencing kernel & systemd console messages over Ly..."
+cat <<'SYSCTL' > /etc/sysctl.d/20-quiet-printk.conf
+kernel.printk = 3 3 3 3
+SYSCTL
+sysctl -p /etc/sysctl.d/20-quiet-printk.conf >/dev/null || true
+
+for entry in /boot/loader/entries/*.conf; do
+    [[ -f "$entry" ]] || continue
+    for param in quiet "loglevel=3" "rd.udev.log_level=3" "systemd.show_status=auto" "vt.global_cursor_default=0"; do
+        if ! grep -qE "(^|[[:space:]])${param}([[:space:]]|$)" "$entry"; then
+            sed -i "/^options / s/\$/ $param/" "$entry"
+        fi
+    done
+done
+
+echo "==> 3. Securing /boot fmask/dmask (stops bootctl warning) & fixing TLP BAT0 warning..."
+if [[ -f /etc/fstab ]]; then
+    sed -i '/[[:space:]]\/boot[[:space:]]/ s/fmask=0022/fmask=0077/g; /[[:space:]]\/boot[[:space:]]/ s/dmask=0022/dmask=0077/g' /etc/fstab
+fi
+if [[ -f /etc/tlp.d/01-precision-battery.conf ]]; then
+    sed -i 's/^START_CHARGE_THRESH_BAT0=/#START_CHARGE_THRESH_BAT0=/' /etc/tlp.d/01-precision-battery.conf
+    sed -i 's/^STOP_CHARGE_THRESH_BAT0=/#STOP_CHARGE_THRESH_BAT0=/' /etc/tlp.d/01-precision-battery.conf
+fi
+
+echo "==> 4. Setting full Unicode 32px Terminus console font (ter-v32n)..."
+if [[ -f /etc/vconsole.conf ]]; then
+    sed -i 's/^FONT=.*/FONT=ter-v32n/' /etc/vconsole.conf
+    setfont ter-v32n 2>/dev/null || true
+fi
+
+echo "==> 5. Making systemd-boot menu large and readable on 4K (console-mode 0)..."
+if [[ -f /boot/loader/loader.conf ]]; then
+    sed -i '/^#*\s*console-mode/d' /boot/loader/loader.conf
+    echo "console-mode 0" >> /boot/loader/loader.conf
+fi
+
+echo "==> Done! Reboot to see clean Ly login without leaked systemd/kernel text."

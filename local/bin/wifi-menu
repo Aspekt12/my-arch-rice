@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Tokyo Night Wi-Fi Selector TUI wrapping iwd (iwctl)."""
+
+import getpass
+import os
+import re
+import subprocess
+import sys
+import time
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+B = "\033[1;34m"
+C = "\033[1;36m"
+P = "\033[1;35m"
+G = "\033[1;32m"
+Y = "\033[1;33m"
+M = "\033[1;31m"
+D = "\033[2;37m"
+W = "\033[0;37m"
+R = "\033[0m"
+
+
+def run_iwctl(*args):
+    res = subprocess.run(["iwctl", *args], text=True, capture_output=True)
+    out = ANSI_RE.sub("", res.stdout or "")
+    err = ANSI_RE.sub("", res.stderr or "")
+    return res.returncode, out, err
+
+
+def get_device():
+    _, out, _ = run_iwctl("device", "list")
+    for line in out.splitlines():
+        m = re.match(r"^\s*(\S+)\s+[0-9a-f:]{17}\s+(on|off)\s+", line, re.I)
+        if m:
+            return m.group(1), m.group(2).lower() == "on"
+    return "wlan0", True
+
+
+def get_station_info(dev):
+    _, out, _ = run_iwctl("station", dev, "show")
+    info = {}
+    for line in out.splitlines():
+        parts = re.split(r"\s{2,}", line.strip())
+        if len(parts) >= 2:
+            info[parts[0]] = parts[1]
+    return info
+
+
+def get_known_networks():
+    _, out, _ = run_iwctl("known-networks", "list")
+    known = set()
+    for line in out.splitlines():
+        if not line.strip() or line.strip().startswith(("Name", "---", "Known")):
+            continue
+        m = re.match(r"^\s*(.+?)\s{2,}(psk|open|8021x)\b", line)
+        if m:
+            known.add(m.group(1).strip())
+    return known
+
+
+def get_networks(dev):
+    _, out, _ = run_iwctl("station", dev, "get-networks")
+    nets = []
+    seen = set()
+    for line in out.splitlines():
+        m = re.match(r"^\s*(>)?\s*(.+?)\s{2,}(open|psk|8021x)\s+(\*+)\s*$", line)
+        if not m:
+            continue
+        connected = bool(m.group(1))
+        ssid = m.group(2).strip()
+        sec = m.group(3)
+        stars = len(m.group(4))
+        if ssid and ssid not in seen:
+            seen.add(ssid)
+            nets.append({"ssid": ssid, "sec": sec, "stars": stars, "connected": connected})
+    return nets
+
+
+def signal_icon(stars):
+    icons = {4: "󰤨", 3: "󰤥", 2: "󰤢", 1: "󰤟"}
+    return icons.get(stars, "󰤯")
+
+
+def connect_network(dev, net, known):
+    ssid = net["ssid"]
+    if net["sec"] == "open" or ssid in known:
+        print(f"\n  {C}Connecting to {ssid}...{R}")
+        rc, _, err = run_iwctl("station", dev, "connect", ssid)
+        if rc == 0:
+            print(f"  {G}Connected to {ssid}.{R}")
+            return
+        if net["sec"] == "open":
+            print(f"  {M}Failed: {err.strip()}{R}")
+            return
+
+    pw = getpass.getpass(f"\n  {Y}Passphrase for '{ssid}': {R}")
+    if not pw:
+        print(f"  {D}Cancelled.{R}")
+        return
+    print(f"  {C}Connecting to {ssid}...{R}")
+    rc, _, err = run_iwctl("--passphrase", pw, "station", dev, "connect", ssid)
+    if rc == 0:
+        print(f"  {G}Connected to {ssid}.{R}")
+    else:
+        print(f"  {M}Connection failed: {err.strip() or 'check passphrase'}{R}")
+
+
+def tui():
+    dev, powered = get_device()
+    if powered:
+        run_iwctl("station", dev, "scan")
+        time.sleep(0.8)
+
+    while True:
+        dev, powered = get_device()
+        info = get_station_info(dev) if powered else {}
+        nets = get_networks(dev) if powered else []
+        known = get_known_networks()
+        state = info.get("State", "off" if not powered else "disconnected")
+        cur_ssid = info.get("Connected network", "")
+        ip_addr = info.get("IPv4 address", "")
+
+        os.system("clear")
+        print(f"{B}============================================================{R}")
+        print(f"{C}                  TOKYO NIGHT WI-FI SELECTOR{R}")
+        print(f"{B}============================================================{R}\n")
+        if not powered:
+            print(f"  Status : {M}Wi-Fi Radio OFF ({dev}){R}\n")
+        elif state == "connected" and cur_ssid:
+            ip_txt = f"  ({ip_addr})" if ip_addr else ""
+            print(f"  Status : {G}Connected to {cur_ssid}{R}{D}{ip_txt}{R}\n")
+        else:
+            print(f"  Status : {Y}{state}{R} {D}({dev}){R}\n")
+
+        if powered:
+            print(f"  {P}AVAILABLE NETWORKS{R}")
+            if not nets:
+                print(f"    {D}No networks found. Press [r] to rescan.{R}")
+            for i, n in enumerate(nets, 1):
+                sig = signal_icon(n["stars"])
+                lock = "" if n["sec"] != "open" else ""
+                tag = f" {G}● connected{R}" if n["connected"] else (f" {C}★ saved{R}" if n["ssid"] in known else "")
+                print(f"    {Y}[{i:>2}]{R} {C}{sig}{R} {D}{lock}{R}  {W}{n['ssid']:<28}{R}{tag}")
+            print()
+
+        print(f"  {P}ACTIONS{R}")
+        print(f"    {Y}[r]{R} Rescan   {Y}[d]{R} Disconnect   {Y}[t]{R} Radio {'OFF' if powered else 'ON'}   {Y}[f]{R} Forget saved   {Y}[q]{R} Quit\n")
+        choice = input(f"{C}  Select network or action: {R}").strip()
+
+        if choice.lower() in ("q", ""):
+            break
+        elif choice.lower() == "r" and powered:
+            print(f"  {C}Scanning...{R}")
+            run_iwctl("station", dev, "scan")
+            time.sleep(1.5)
+        elif choice.lower() == "d" and powered:
+            run_iwctl("station", dev, "disconnect")
+            time.sleep(0.5)
+        elif choice.lower() == "t":
+            run_iwctl("device", dev, "set-property", "Powered", "off" if powered else "on")
+            time.sleep(0.8)
+            if not powered:
+                run_iwctl("station", dev, "scan")
+                time.sleep(1.0)
+        elif choice.lower() == "f":
+            saved_list = sorted(known)
+            if not saved_list:
+                print(f"  {D}No saved networks.{R}")
+                time.sleep(1.0)
+            else:
+                for idx, s in enumerate(saved_list, 1):
+                    print(f"    {Y}[{idx}]{R} {s}")
+                pick = input(f"  {C}Forget #: {R}").strip()
+                if pick.isdigit() and 1 <= int(pick) <= len(saved_list):
+                    run_iwctl("known-networks", saved_list[int(pick) - 1], "forget")
+                    print(f"  {G}Forgot {saved_list[int(pick) - 1]}.{R}")
+                    time.sleep(0.8)
+        elif choice.isdigit() and powered and 1 <= int(choice) <= len(nets):
+            connect_network(dev, nets[int(choice) - 1], known)
+            time.sleep(1.5)
+
+
+if __name__ == "__main__":
+    if "--list" in sys.argv:
+        dev, powered = get_device()
+        print(f"Device: {dev}, Powered: {powered}")
+        for n in get_networks(dev):
+            print(n)
+    else:
+        tui()

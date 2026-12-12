@@ -1,0 +1,75 @@
+/* Tokyo Night Anyrun Style */
+@define-color accent #7aa2f7;
+@define-color bg-color rgba(26, 27, 38, 0.95);
+@define-color bg-hover #24283b;
+@define-color fg-color #c0caf5;
+@define-color desc-color #9aa5ce;
+
+* {
+  font-family: "Hack Nerd Font Mono", sans-serif;
+}
+
+window {
+  background: transparent;
+}
+
+box.main {
+  padding: 10px;
+  margin: 10px;
+  border-radius: 12px;
+  border: 2px solid @accent;
+  background-color: @bg-color;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+text {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: @bg-hover;
+  color: @fg-color;
+  font-size: 14px;
+}
+
+.matches {
+  background-color: transparent;
+  border-radius: 8px;
+}
+
+box.plugin:first-child {
+  margin-top: 8px;
+}
+
+box.plugin.info {
+  min-width: 150px;
+}
+
+list.plugin {
+  background-color: transparent;
+}
+
+label.match {
+  color: @fg-color;
+  font-size: 13px;
+}
+
+label.match.description {
+  font-size: 10px;
+  color: @desc-color;
+}
+
+label.plugin.info {
+  font-size: 12px;
+  color: @accent;
+}
+
+.match {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.match:selected {
+  border-left: 3px solid @accent;
+  background-color: @bg-hover;
+}

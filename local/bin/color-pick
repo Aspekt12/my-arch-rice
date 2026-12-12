@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if ! command -v hyprpicker >/dev/null 2>&1; then
+    hyprctl notify -1 2500 "rgb(f7768e)" "Install hyprpicker first" >/dev/null 2>&1 || true
+    exit 1
+fi
+HEX=$(hyprpicker -a -n) || exit 0
+if [[ -n "$HEX" ]]; then
+    hyprctl notify -1 3000 "rgb(${HEX#\#})" "Copied color: $HEX" >/dev/null 2>&1 || true
+fi

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+YTDLP_MAIN="$HOME/.local/share/yt-dlp/__main__.py"
+is_ytmusic_watch=0
+has_extractor_args=0
+
+for arg in "$@"; do
+    case "$arg" in
+        *music.youtube.com/watch*) is_ytmusic_watch=1 ;;
+        --extractor-args*) has_extractor_args=1 ;;
+    esac
+done
+
+if [[ $is_ytmusic_watch -eq 1 && $has_extractor_args -eq 0 ]]; then
+    exec python3 "$YTDLP_MAIN" --extractor-args "youtube:player_client=web_music" "$@"
+fi
+
+exec python3 "$YTDLP_MAIN" "$@"

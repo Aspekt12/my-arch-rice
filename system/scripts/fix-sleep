@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Restore reliable s2idle suspend on Dell Precision 5550 (S3 'deep' hangs on resume)
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+echo "==> Removing mem_sleep_default=deep from bootloader entries..."
+for entry in /boot/loader/entries/*.conf; do
+    [[ -f "$entry" ]] || continue
+    sed -i -E 's/[[:space:]]*mem_sleep_default=(deep|s2idle)//g' "$entry"
+    sed -i '/^options / s/[[:space:]]*$/ mem_sleep_default=s2idle/' "$entry"
+done
+
+echo "==> Setting MemorySleepMode=s2idle in /etc/systemd/sleep.conf.d/10-s2idle.conf..."
+mkdir -p /etc/systemd/sleep.conf.d
+cat <<'EOF' > /etc/systemd/sleep.conf.d/10-s2idle.conf
+[Sleep]
+MemorySleepMode=s2idle
+EOF
+
+echo "==> Switching live sleep mode back to s2idle..."
+echo s2idle > /sys/power/mem_sleep
+
+echo "==> Sleep mode is now: $(cat /sys/power/mem_sleep)"

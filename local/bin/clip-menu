@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Tokyo Night Clipboard History TUI wrapping cliphist + wl-copy."""
+
+import os
+import shutil
+import subprocess
+
+B = "\033[1;34m"
+C = "\033[1;36m"
+P = "\033[1;35m"
+G = "\033[1;32m"
+Y = "\033[1;33m"
+M = "\033[1;31m"
+D = "\033[2;37m"
+W = "\033[0;37m"
+R = "\033[0m"
+
+
+def get_entries():
+    out = subprocess.check_output(["cliphist", "list"], text=True, errors="replace")
+    entries = []
+    for line in out.splitlines():
+        if "\t" in line:
+            eid, preview = line.split("\t", 1)
+            entries.append((eid.strip(), preview.strip(), line))
+    return entries
+
+
+def main():
+    if not shutil.which("cliphist"):
+        print(f"\n  {M}cliphist is not installed.{R}")
+        print(f"  Install with: {Y}sudo pacman -S cliphist{R}\n")
+        input(f"  {D}Press Enter to close...{R}")
+        return
+
+    filt = ""
+    while True:
+        all_entries = get_entries()
+        shown = [e for e in all_entries if filt.lower() in e[1].lower()][:18]
+        os.system("clear")
+        print(f"{B}============================================================{R}")
+        print(f"{C}               TOKYO NIGHT CLIPBOARD HISTORY{R}")
+        print(f"{B}============================================================{R}")
+        if filt:
+            print(f"  {P}Filter:{R} {C}{filt}{R}   {D}(type / to clear){R}")
+        print()
+        if not shown:
+            print(f"  {D}No clipboard entries.{R}")
+        for idx, (_, prev, _) in enumerate(shown, 1):
+            short = (prev[:58] + "...") if len(prev) > 61 else prev
+            print(f"    {Y}[{idx:>2}]{R}  {W}{short}{R}")
+        print(f"\n  {Y}[/<text>]{R} Filter   {Y}[w]{R} Wipe all   {Y}[q]{R} Quit\n")
+        choice = input(f"{C}  Copy #: {R}").strip()
+        if choice.lower() in ("q", ""):
+            break
+        elif choice == "/":
+            filt = ""
+        elif choice.startswith("/"):
+            filt = choice[1:]
+        elif choice.lower() == "w":
+            subprocess.run(["cliphist", "wipe"], check=False)
+            print(f"  {G}Clipboard history wiped.{R}")
+            break
+        elif choice.isdigit() and 1 <= int(choice) <= len(shown):
+            raw_line = shown[int(choice) - 1][2]
+            decoded = subprocess.check_output(["cliphist", "decode"], input=raw_line.encode())
+            subprocess.run(["wl-copy"], input=decoded, check=True)
+            subprocess.run(["hyprctl", "notify", "-1", "2000", "rgb(7aa2f7)", "Copied from clipboard history"], check=False)
+            break
+
+
+if __name__ == "__main__":
+    main()

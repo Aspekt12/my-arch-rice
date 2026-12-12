@@ -1,0 +1,37 @@
+[init]
+    defaultBranch = main
+
+[pull]
+    rebase = false
+
+[core]
+    editor = nano
+    pager = sh -c 'command -v delta >/dev/null 2>&1 && exec delta || exec less -FRX'
+
+[interactive]
+    diffFilter = delta --color-only
+
+[delta]
+    navigate = true
+    dark = true
+    line-numbers = true
+    side-by-side = true
+    syntax-theme = TwoDark
+    plus-style = syntax "#20303b"
+    minus-style = syntax "#37222c"
+    line-numbers-plus-style = "#9ece6a"
+    line-numbers-minus-style = "#f7768e"
+    line-numbers-zero-style = "#565f89"
+    hunk-header-style = file line-number syntax "#7aa2f7"
+
+[merge]
+    conflictstyle = zdiff3
+
+[diff]
+    colorMoved = default
+
+[alias]
+    st = status -sb
+    co = checkout
+    br = branch
+    lg = log --oneline --graph --decorate -n 20

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Tokyo Night Bluetooth Selector TUI wrapping bluetoothctl."""
+
+import os
+import re
+import subprocess
+import sys
+import time
+
+B = "\033[1;34m"
+C = "\033[1;36m"
+P = "\033[1;35m"
+G = "\033[1;32m"
+Y = "\033[1;33m"
+M = "\033[1;31m"
+D = "\033[2;37m"
+W = "\033[0;37m"
+R = "\033[0m"
+
+
+def bt(*args, timeout=8):
+    res = subprocess.run(["bluetoothctl", *args], text=True, capture_output=True, timeout=timeout)
+    return res.returncode, res.stdout or "", res.stderr or ""
+
+
+def controller_powered():
+    _, out, _ = bt("show")
+    return "Powered: yes" in out
+
+
+def get_devices():
+    _, out, _ = bt("devices")
+    devs = []
+    for line in out.splitlines():
+        m = re.match(r"^Device\s+([0-9A-F:]{17})\s+(.*)$", line.strip())
+        if not m:
+            continue
+        mac, name = m.group(1), m.group(2).strip()
+        _, info, _ = bt("info", mac)
+        connected = "Connected: yes" in info
+        paired = "Paired: yes" in info
+        icon_m = re.search(r"Icon:\s*(\S+)", info)
+        bat_m = re.search(r"Battery Percentage:.*?\((\d+)\)", info)
+        kind = icon_m.group(1) if icon_m else ""
+        bat = f"{bat_m.group(1)}%" if bat_m else ""
+        devs.append({"mac": mac, "name": name, "connected": connected, "paired": paired, "kind": kind, "bat": bat})
+    devs.sort(key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
+    return devs
+
+
+def dev_icon(kind):
+    if "head" in kind or "audio" in kind:
+        return "󰋋"
+    if "mouse" in kind:
+        return "󰍽"
+    if "keyboard" in kind:
+        return "󰌌"
+    if "phone" in kind:
+        return "󰄜"
+    return "󰂯"
+
+
+def toggle_device(d):
+    mac, name = d["mac"], d["name"]
+    if d["connected"]:
+        print(f"\n  {Y}Disconnecting {name}...{R}")
+        bt("disconnect", mac, timeout=10)
+    else:
+        if not d["paired"]:
+            print(f"\n  {C}Pairing & trusting {name}...{R}")
+            bt("pair", mac, timeout=15)
+            bt("trust", mac, timeout=5)
+        print(f"  {C}Connecting to {name}...{R}")
+        rc, out, err = bt("connect", mac, timeout=15)
+        if rc == 0 and "Connection successful" in out:
+            print(f"  {G}Connected to {name}.{R}")
+        else:
+            print(f"  {M}Connect failed: {(err or out).strip()}{R}")
+
+
+def tui():
+    while True:
+        powered = controller_powered()
+        devs = get_devices() if powered else []
+        os.system("clear")
+        print(f"{B}============================================================{R}")
+        print(f"{C}                 TOKYO NIGHT BLUETOOTH MENU{R}")
+        print(f"{B}============================================================{R}\n")
+        print(f"  Controller : {G + 'Powered ON' if powered else M + 'Powered OFF'}{R}\n")
+        if powered:
+            print(f"  {P}DEVICES{R}")
+            if not devs:
+                print(f"    {D}No devices found. Press [s] to scan.{R}")
+            for i, d in enumerate(devs, 1):
+                ic = dev_icon(d["kind"])
+                bat = f" {C}󰁹 {d['bat']}{R}" if d["bat"] else ""
+                tag = f" {G}● connected{R}" if d["connected"] else (f" {D}paired{R}" if d["paired"] else f" {Y}new{R}")
+                print(f"    {Y}[{i:>2}]{R} {C}{ic}{R}  {W}{d['name'][:28]:<28}{R}{tag}{bat}")
+            print()
+        print(f"  {P}ACTIONS{R}")
+        print(f"    {Y}[s]{R} Scan (6s)   {Y}[p]{R} Power {'OFF' if powered else 'ON'}   {Y}[r]{R} Remove device   {Y}[q]{R} Quit\n")
+        ch = input(f"{C}  Select device or action: {R}").strip()
+        if ch.lower() in ("q", ""):
+            break
+        elif ch.lower() == "s" and powered:
+            print(f"\n  {C}Scanning for 6 seconds...{R}")
+            bt("--timeout", "6", "scan", "on", timeout=10)
+        elif ch.lower() == "p":
+            bt("power", "off" if powered else "on")
+            time.sleep(0.5)
+        elif ch.lower() == "r" and devs:
+            pick = input(f"  {C}Remove device #: {R}").strip()
+            if pick.isdigit() and 1 <= int(pick) <= len(devs):
+                bt("remove", devs[int(pick) - 1]["mac"])
+                time.sleep(0.5)
+        elif ch.isdigit() and powered and 1 <= int(ch) <= len(devs):
+            toggle_device(devs[int(ch) - 1])
+            time.sleep(1.2)
+
+
+if __name__ == "__main__":
+    if "--list" in sys.argv:
+        print("Powered:", controller_powered(), "Devices:", len(get_devices()))
+    else:
+        tui()

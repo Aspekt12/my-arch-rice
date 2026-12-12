@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Root helper for live CPU, ACPI platform, and battery threshold tuning
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+set_gov() {
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        echo "$1" > "$f"
+    done
+}
+
+set_epp() {
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        echo "$1" > "$f"
+    done
+}
+
+set_turbo() {
+    if [[ "$1" == "on" ]]; then
+        echo 0 > /sys/devices/system/cpu/intel_pstate/no_turbo
+    else
+        echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo
+    fi
+}
+
+set_maxperf() {
+    local val="$1"
+    (( val >= 30 && val <= 100 )) || { echo "Invalid maxperf: $val (30..100)" >&2; exit 1; }
+    echo "$val" > /sys/devices/system/cpu/intel_pstate/max_perf_pct
+}
+
+set_platform() {
+    echo "$1" > /sys/firmware/acpi/platform_profile
+}
+
+set_thresholds() {
+    local start="$1" stop="$2"
+    if [[ -w /sys/class/power_supply/BAT0/charge_types ]]; then
+        echo Custom > /sys/class/power_supply/BAT0/charge_types 2>/dev/null || true
+    fi
+    echo "$stop"  > /sys/class/power_supply/BAT0/charge_control_end_threshold
+    echo "$start" > /sys/class/power_supply/BAT0/charge_control_start_threshold
+}
+
+cmd="${1:-}"
+case "$cmd" in
+    ultra-saver)
+        set_platform quiet
+        set_gov powersave
+        set_epp power
+        set_turbo off
+        set_maxperf 55
+        ;;
+    battery)
+        set_platform quiet
+        set_gov powersave
+        set_epp balance_power
+        set_turbo off
+        set_maxperf 70
+        ;;
+    balanced)
+        set_platform balanced
+        set_gov powersave
+        set_epp balance_performance
+        set_turbo on
+        set_maxperf 100
+        ;;
+    performance)
+        set_platform performance
+        set_gov performance
+        set_epp performance
+        set_turbo on
+        set_maxperf 100
+        ;;
+    platform)   set_platform "$2" ;;
+    epp)        set_epp "$2" ;;
+    governor)   set_gov "$2" ;;
+    turbo)      set_turbo "$2" ;;
+    maxperf)    set_maxperf "$2" ;;
+    thresholds) set_thresholds "$2" "$3" ;;
+    tlp)        tlp start ;;
+    *)
+        echo "Usage: power-tune <ultra-saver|battery|balanced|performance|platform|epp|governor|turbo|maxperf|thresholds|tlp>" >&2
+        exit 1
+        ;;
+esac

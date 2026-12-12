@@ -1,0 +1,9 @@
+[[mgr.prepend_keymap]]
+on   = ["<C-y>"]
+run  = 'shell "printf %s \"$@\" | wl-copy" --confirm'
+desc = "Copy selected file path(s) to clipboard"
+
+[[mgr.prepend_keymap]]
+on   = ["S"]
+run  = 'shell "$SHELL" --block'
+desc = "Open shell here"

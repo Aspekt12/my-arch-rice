@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# System-level polish: Pacman Color+ILoveCandy, paccache, ZRAM sysctl, OEM Plymouth splash (no Arch branding), and Goodix fingerprint
+set -euo pipefail
+
+USER_NAME="${SUDO_USER:-$(logname 2>/dev/null || whoami)}"
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+echo "==> 1. Enabling Pacman Color + ILoveCandy and paccache.timer..."
+if [[ -f /etc/pacman.conf ]]; then
+    sed -i 's/^#Color/Color/' /etc/pacman.conf
+    if ! grep -q '^ILoveCandy' /etc/pacman.conf; then
+        sed -i '/^Color/a ILoveCandy' /etc/pacman.conf
+    fi
+fi
+systemctl enable --now paccache.timer
+
+echo "==> 2. Tuning ZRAM sysctl parameters..."
+cat <<'ZRAM' > /etc/sysctl.d/99-zram.conf
+vm.swappiness = 180
+vm.page-cluster = 0
+vm.watermark_boost_factor = 0
+vm.watermark_scale_factor = 125
+ZRAM
+sysctl -p /etc/sysctl.d/99-zram.conf >/dev/null || true
+
+echo "==> 3. Installing minimal OEM Plymouth boot splash (bgrt — Dell logo, no Arch branding)..."
+pacman -S --needed --noconfirm plymouth
+if grep -q '^HOOKS=' /etc/mkinitcpio.conf && ! grep -qE 'HOOKS=.*plymouth' /etc/mkinitcpio.conf; then
+    sed -i 's/\(HOOKS=([^)]*udev\)/\1 plymouth/' /etc/mkinitcpio.conf
+fi
+for entry in /boot/loader/entries/*.conf; do
+    [[ -f "$entry" ]] || continue
+    if ! grep -qE '(^|[[:space:]])splash([[:space:]]|$)' "$entry"; then
+        sed -i '/^options / s/$/ splash/' "$entry"
+    fi
+done
+plymouth-set-default-theme -R bgrt
+
+if [[ "${1:-}" != "--skip-fingerprint" ]]; then
+    "$HOME/.local/bin/setup-fingerprint" || "$(getent passwd "$USER_NAME" | cut -d: -f6)/.local/bin/setup-fingerprint"
+fi
+
+echo "==> All system polish applied!"

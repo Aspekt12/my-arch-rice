@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Toggle or inspect EasyEffects MaxxAudio processing
+set -euo pipefail
+
+state=$(easyeffects -b 3 2>/dev/null | tr -d '[:space:]')
+cmd="${1:-toggle}"
+
+case "$cmd" in
+    status)
+        if [[ "$state" == "2" ]]; then
+            echo "EasyEffects (Dell MaxxAudioPro): ON"
+        else
+            echo "EasyEffects: BYPASSED (Flat)"
+        fi
+        exit 0
+        ;;
+    on)
+        easyeffects -b 2 >/dev/null
+        msg="EasyEffects MaxxAudioPro: ON"
+        ;;
+    off)
+        easyeffects -b 1 >/dev/null
+        msg="EasyEffects: BYPASSED (Flat)"
+        ;;
+    toggle)
+        easyeffects --bypass-toggle >/dev/null
+        new_state=$(easyeffects -b 3 2>/dev/null | tr -d '[:space:]')
+        if [[ "$new_state" == "2" ]]; then
+            msg="EasyEffects MaxxAudioPro: ON"
+        else
+            msg="EasyEffects: BYPASSED (Flat)"
+        fi
+        ;;
+    *)
+        echo "Usage: audio-eq [toggle|on|off|status]" >&2
+        exit 1
+        ;;
+esac
+
+hyprctl notify -1 2500 "rgb(7aa2f7)" "$msg" >/dev/null 2>&1 || true
+echo "$msg"

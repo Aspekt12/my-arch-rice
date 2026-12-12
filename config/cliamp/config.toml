@@ -1,0 +1,15 @@
+# Cliamp Terminal Music Player (Tokyo Night + YouTube Music)
+ytdlp_path = "~/.local/bin/yt-dlp"
+theme = "tokyo-night"
+visualizer = "Bars"
+vis_volume_linked = true
+vis_rows = 7
+repeat = "All"
+
+[ytmusic]
+# Uses your signed-in Zen Browser session (no OAuth setup needed).
+# If you switch to Brave later, change this to: "brave+kwallet"
+# Or run `cliamp setup` to configure Google OAuth credentials.
+cookies_from = "firefox:~/.config/zen/YOUR_ZEN_PROFILE.Default (release)"
+expand_playlist = true
+enabled = true

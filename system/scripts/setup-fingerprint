@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Swap libfprint -> libfprint-tod + install Goodix 27c6:533c driver + configure fprintd PAM
+set -euo pipefail
+
+USER_NAME="${SUDO_USER:-$(logname 2>/dev/null || whoami)}"
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+pacman -S --needed --noconfirm fprintd
+
+if pacman -Q libfprint >/dev/null 2>&1; then
+    echo "==> Removing conflicting libfprint (keeping fprintd)..."
+    pacman -Rdd --noconfirm libfprint
+fi
+
+TOD_PKG=$(ls -1 "$USER_HOME"/.cache/yay/libfprint-tod/libfprint-tod-*.pkg.tar.zst 2>/dev/null | grep -v -- '-debug-' | head -n 1 || true)
+if [[ -n "$TOD_PKG" ]]; then
+    echo "==> Installing cached $TOD_PKG..."
+    pacman -U --noconfirm "$TOD_PKG"
+else
+    sudo -u "$USER_NAME" yay -S --needed --noconfirm libfprint-tod
+fi
+
+echo "==> Installing libfprint-goodix-53xc (27c6:533c)..."
+sudo -u "$USER_NAME" yay -S --needed --noconfirm libfprint-goodix-53xc
+
+echo "==> Enabling and restarting fprintd..."
+systemctl enable fprintd.service
+systemctl restart fprintd.service
+
+echo "==> Configuring PAM (sudo + hyprlock)..."
+for pamf in /etc/pam.d/sudo /etc/pam.d/hyprlock; do
+    if [[ -f "$pamf" ]] && ! grep -q 'pam_fprintd\.so' "$pamf"; then
+        sed -i '0,/^auth/{s/^auth/auth        sufficient  pam_fprintd.so\nauth/}' "$pamf"
+    fi
+done
+
+echo "==> Detected fingerprint devices:"
+fprintd-list "$USER_NAME" || true
+echo ""
+echo "Now enroll your finger (as your normal user, without sudo):"
+echo "  fprintd-enroll -f right-index-finger"

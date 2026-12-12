@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+exec python3 - "$@" <<'PY'
+import os
+import re
+import sys
+import termios
+import tty
+
+B = "\033[1;34m"   # Blue #7aa2f7
+C = "\033[1;36m"   # Cyan #7dcfff
+P = "\033[1;35m"   # Purple #bb9af7
+G = "\033[1;32m"   # Green #9ece6a
+Y = "\033[1;33m"   # Yellow #e0af68
+M = "\033[1;31m"   # Red #f7768e
+D = "\033[2;37m"   # Dim
+W = "\033[0;37m"   # White
+R = "\033[0m"      # Reset
+
+ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+
+
+def h(title: str) -> str:
+    return f"  {P}{title}{R}"
+
+
+def k(keys: str, desc: str) -> str:
+    return f"    {Y}{keys:<26}{R} {W}{desc}{R}"
+
+
+PAGES = [
+    (
+        "Hyprland",
+        [
+            h("APPS, LAUNCHER & DESKTOP RICE"),
+            k("SUPER + Space / R", "App launcher (Fuzzel/Anyrun)"),
+            k("SUPER + Q", "Terminal (Kitty)"),
+            k("SUPER + SHIFT + E", "Terminal file manager (Yazi)"),
+            k("SUPER + SHIFT + M / W", "Monitor switcher / Wall picker"),
+            k("SUPER + ALT + W", "Random next wallpaper"),
+            k("SUPER + SHIFT + N / V", "Wi-Fi selector / VPN manager"),
+            k("SUPER + SHIFT + B", "Battery & Performance studio"),
+            k("SUPER + Y", "YouTube Music TUI (cliamp)"),
+            k("SUPER + I  /  L  /  X", "Settings / Lock / Power menu"),
+            k("SUPER + ALT + V / C", "Clipboard / Cava visualizer"),
+            k("Print / SHIFT+P / ALT+P", "Screenshot area / annotate"),
+            "",
+            h("WINDOWS & LAYOUT"),
+            k("SUPER + C", "Close active window"),
+            k("SUPER + V / F / P", "Float / Fullscreen / Pseudo"),
+            k("SUPER + Arrow keys", "Move window focus"),
+            k("SUPER + LMB / RMB Drag", "Move / Resize floating window"),
+            "",
+            h("WORKSPACES & SCRATCHPAD"),
+            k("SUPER + 1..0", "Switch to workspace 1..10"),
+            k("SUPER + SHIFT + 1..0", "Move window to workspace 1..10"),
+            k("SUPER + S / SHIFT + S", "Toggle / Move to scratchpad"),
+            k("SUPER + ALT + M", "Toggle music scratchpad"),
+        ],
+    ),
+    (
+        "Apps",
+        [
+            h("WAYBAR TOP BAR CLICKS"),
+            k("󰤨 Wi-Fi / 󰒃 VPN / 󰂯 BT", "Wi-Fi / VPN / Bluetooth TUIs"),
+            k("󰁹 Battery / ⏻ Power", "Power studio / Profile ⚡⚖󰌪 / ⏻"),
+            k("󰍛 CPU-Mem / 󰎆 MPRIS", "btop monitor / Play-Pause & YT Music"),
+            k("󰕾 Audio (L / R / Scroll)", "pavucontrol / Mute / Volume"),
+            k("󰃠 Brightness (Scroll)", "Screen backlight +/- 5%"),
+            k("󰍹 Display (L / R)", "Monitor preset / nwg-displays GUI"),
+            k("󰸉 Wallpaper (L / R)", "Random next / Wallpaper picker"),
+            "",
+            h("ANYRUN LAUNCHER (SUPER + SPACE)"),
+            k("Type app name", "Search & launch applications"),
+            k(":<command>", "Run shell command (libshell)"),
+            k("Up / Down / Tab / Esc", "Navigate matches / Close"),
+            "",
+            h("ZEN BROWSER & BRAVE"),
+            k("Ctrl + T / W / Shift+T", "New tab / Close / Reopen closed"),
+            k("Ctrl + L", "Focus address bar"),
+            k("Ctrl + Tab / 1..9", "Next tab / Jump to tab 1..9"),
+            k("Alt + Left / Right", "Back / Forward history"),
+            k("Ctrl + Shift + P / N", "Private window (Zen / Brave)"),
+            "",
+            h("DOLPHIN FILE MANAGER"),
+            k("Ctrl + T  /  F3", "New tab / Split pane view"),
+            k("Alt + .   /  Ctrl + L", "Hidden files / Edit path bar"),
+        ],
+    ),
+    (
+        "Kitty & Zsh",
+        [
+            h("KITTY TABS & WINDOWS"),
+            k("Ctrl + Shift + T / W", "New tab / Close tab"),
+            k("Ctrl + Shift + L / R", "Previous / Next tab"),
+            k("Ctrl + Shift + Alt + T", "Rename current tab"),
+            k("Ctrl + Shift + Enter", "New Kitty OS window"),
+            "",
+            h("KITTY CLIPBOARD, FONT & SCROLL"),
+            k("Ctrl + Shift + C / V", "Copy / Paste (auto-copy select)"),
+            k("Ctrl + Shift + = / - / 0", "Zoom in / out / reset font size"),
+            k("Ctrl + Shift + H", "Browse scrollback in pager"),
+            k("Ctrl + Shift + F5", "Reload kitty.conf live"),
+            "",
+            h("ZSH RICE ALIASES & FUNCTIONS"),
+            k("ff", "Run Fastfetch system summary"),
+            k("yy", "Launch Yazi & cd on exit"),
+            k("wall/mons/wifi/bat/ytm", "Rice TUI tools (cliamp = YT Music)"),
+            k("mons [preset|gui]", "Monitor layout CLI / TUI"),
+            k("ll / la / .. / ...", "Long list / Hidden / Up 1 or 2 dirs"),
+            "",
+            h("ZSH LINE EDITING"),
+            k("Up / Down", "Prefix history search"),
+            k("Ctrl + R", "Reverse history search"),
+            k("Ctrl + Left / Right", "Jump word backward / forward"),
+        ],
+    ),
+    (
+        "Yazi & Nano",
+        [
+            h("YAZI NAVIGATION (SUPER + SHIFT + E  OR  yy)"),
+            k("h / j / k / l  or Arrows", "Parent / Down / Up / Open dir"),
+            k("gg / G", "Jump to top / bottom"),
+            k(".  /  ~", "Toggle hidden files / Go to ~"),
+            k("/  /  f", "Find / Filter items in folder"),
+            k("Tab  /  q  /  Q", "Inspect / Quit / Quit no-cd (yy)"),
+            "",
+            h("YAZI FILE OPERATIONS & TABS"),
+            k("Space  /  v", "Select item / Visual select mode"),
+            k("y / x / p", "Copy / Cut / Paste selected"),
+            k("d / D", "Trash / Permanently delete"),
+            k("a  /  r", "Create file (dir/) / Rename"),
+            k("t  /  1..9", "New tab / Switch to tab 1..9"),
+            k(", + m / s / n", "Sort by modified / size / name"),
+            "",
+            h("CLIAMP YT MUSIC (SUPER + Y / ytm)"),
+            k("Y  /  Ctrl+F  /  R", "YT Music / Search YT / Radio"),
+            k("Space / n / p / V", "Play-Pause / Next / Prev / Vis"),
+            k("t / E / Ctrl+K", "Theme / EQ / All cliamp keys"),
+            "",
+            h("NANO TEXT EDITOR"),
+            k("Ctrl + O  /  Ctrl + X", "Save file / Exit nano"),
+            k("Ctrl + W  /  Alt + W", "Search / Find next match"),
+            k("Alt + U   /  Alt + E", "Undo / Redo"),
+        ],
+    ),
+    (
+        "System",
+        [
+            h("MEDIA & HARDWARE KEYS"),
+            k("XF86AudioRaise / Lower", "Speaker volume +/- 5%"),
+            k("XF86AudioMute / MicMute", "Toggle output / mic mute"),
+            k("XF86MonBrightnessUp/Down", "Display brightness +/- 5%"),
+            k("XF86AudioPlay / Next/Prev", "Media play-pause / next / prev"),
+            "",
+            h("NIGHT LIGHT, DND & COLOR PICK"),
+            k("SUPER + ALT + N  /  D", "Night Light (4500K) / DND mode"),
+            k("SUPER + SHIFT + C", "Pick screen pixel (#HEX copied)"),
+            k("makoctl dismiss / restore", "Clear or bring back alerts"),
+            "",
+            h("NVIDIA & GAMING"),
+            k("prime-run <cmd>", "Run app/game on NVIDIA GPU"),
+            k("gamemoderun %command%", "Steam launch option (low latency)"),
+            "",
+            h("ARCH PACKAGES & DIAGNOSTICS"),
+            k("yay -S --needed <pkg>", "Install repo or AUR package"),
+            k("yay -Syu", "Full system & AUR upgrade"),
+            k("pacman -Ss / -Qdt", "Search repos / List orphan pkgs"),
+            "",
+            h("HYPRLAND & RICE CLI"),
+            k("hyprctl reload / configerrors", "Reload & check Lua config"),
+            k("hyprctl monitors", "Inspect active displays & modes"),
+            k("awww query", "Check active wallpapers"),
+        ],
+    ),
+]
+
+
+def render(idx: int) -> None:
+    title, lines = PAGES[idx]
+    total = len(PAGES)
+    os.system("clear")
+    print(f"{B}======================================================================{R}")
+    print(f"{C}  HYPRLAND & APPS CHEATSHEET{R}   {D}[Page {idx + 1}/{total}: {G}{title}{D}]{R}")
+    print(f"{B}======================================================================{R}")
+    tabs = []
+    for i, (t, _) in enumerate(PAGES):
+        if i == idx:
+            tabs.append(f"{B}[{i + 1}:{t}]{R}")
+        else:
+            tabs.append(f"{D}{i + 1}:{t}{R}")
+    print("  " + " ".join(tabs))
+    print(f"{B}----------------------------------------------------------------------{R}")
+    for line in lines:
+        print(line)
+    print(f"{B}----------------------------------------------------------------------{R}")
+    print(f"  {Y}←/→{R} or {Y}h/l{R} or {Y}Tab{R} Page   {Y}1..{total}{R} Jump   {Y}q / Esc{R} Close")
+
+
+def read_key(fd: int) -> str:
+    ch = os.read(fd, 1)
+    if ch == b"\x1b":
+        # Check for arrow escape sequence with non-blocking peek
+        import select
+        r, _, _ = select.select([fd], [], [], 0.03)
+        if r:
+            seq = os.read(fd, 2)
+            if seq == b"[C":
+                return "RIGHT"
+            if seq == b"[D":
+                return "LEFT"
+            if seq == b"[A":
+                return "UP"
+            if seq == b"[B":
+                return "DOWN"
+        return "ESC"
+    return ch.decode("utf-8", errors="ignore")
+
+
+def main() -> None:
+    if "--check" in sys.argv:
+        for i, (title, lines) in enumerate(PAGES, 1):
+            assert len(lines) <= 24, f"Page {i} ({title}) has {len(lines)} lines"
+            for line in lines:
+                vis = len(ANSI_RE.sub("", line))
+                assert vis <= 72, f"Page {i} line too wide ({vis}): {ANSI_RE.sub('', line)}"
+        print(f"Verified {len(PAGES)} pages cleanly.")
+        return
+
+    fd = os.open("/dev/tty", os.O_RDONLY)
+    old = termios.tcgetattr(fd)
+    idx = 0
+    try:
+        tty.setraw(fd)
+        while True:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            render(idx)
+            tty.setraw(fd)
+            key = read_key(fd)
+            if key in ("q", "Q", "ESC", "\x03"):
+                break
+            elif key in ("RIGHT", "l", "n", " ", "\t", "DOWN", "j"):
+                idx = (idx + 1) % len(PAGES)
+            elif key in ("LEFT", "h", "p", "UP", "k", "\x7f"):
+                idx = (idx - 1) % len(PAGES)
+            elif key.isdigit() and 1 <= int(key) <= len(PAGES):
+                idx = int(key) - 1
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    main()
+PY

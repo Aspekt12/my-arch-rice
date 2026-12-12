@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Toggle & report Hyprsunset blue-light filter (4500K)
+set -euo pipefail
+
+STATE_DIR="$HOME/.local/state/night-light"
+STATE_FILE="$STATE_DIR/enabled"
+TEMP="4500"
+
+is_on() {
+    [[ -f "$STATE_FILE" ]] && [[ "$(cat "$STATE_FILE")" == "1" ]]
+}
+
+ensure_daemon() {
+    command -v hyprsunset >/dev/null 2>&1 || return 1
+    if ! pgrep -x hyprsunset >/dev/null 2>&1; then
+        hyprctl dispatch "hl.dsp.exec_cmd('hyprsunset')" >/dev/null 2>&1 || true
+        sleep 0.4
+    fi
+}
+
+case "${1:-toggle}" in
+    --pill)
+        if is_on; then
+            printf '{"text":"󰖔","tooltip":"<b>Night Light: ON (%sK)</b>\\n<small>Click to disable</small>","class":"on"}\n' "$TEMP"
+        else
+            printf '{"text":"󰖨","tooltip":"<b>Night Light: OFF</b>\\n<small>Click to enable (%sK)</small>","class":"off"}\n' "$TEMP"
+        fi
+        ;;
+    --restore)
+        if is_on && ensure_daemon; then
+            hyprctl hyprsunset temperature "$TEMP" >/dev/null 2>&1 || true
+        fi
+        ;;
+    toggle|--toggle)
+        if ! command -v hyprsunset >/dev/null 2>&1; then
+            hyprctl notify -1 2500 "rgb(f7768e)" "Install hyprsunset first" >/dev/null 2>&1 || true
+            exit 1
+        fi
+        ensure_daemon
+        mkdir -p "$STATE_DIR"
+        if is_on; then
+            hyprctl hyprsunset identity >/dev/null 2>&1 || true
+            echo "0" > "$STATE_FILE"
+            hyprctl notify -1 2000 "rgb(7aa2f7)" "Night Light: OFF" >/dev/null 2>&1 || true
+        else
+            hyprctl hyprsunset temperature "$TEMP" >/dev/null 2>&1 || true
+            echo "1" > "$STATE_FILE"
+            hyprctl notify -1 2000 "rgb(e0af68)" "Night Light: ON (${TEMP}K)" >/dev/null 2>&1 || true
+        fi
+        pkill -RTMIN+11 waybar 2>/dev/null || true
+        ;;
+esac

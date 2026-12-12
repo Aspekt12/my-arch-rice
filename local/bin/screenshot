@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Screenshot helper using grim + slurp + satty + wl-copy
+set -euo pipefail
+
+DIR="$HOME/Pictures/Screenshots"
+mkdir -p "$DIR"
+FILE="$DIR/shot_$(date +%Y-%m-%d_%H-%M-%S).png"
+MODE="${1:-area}"
+
+notify() {
+    hyprctl notify -1 2500 "rgb(7aa2f7)" "$1" >/dev/null 2>&1 || true
+}
+
+for cmd in grim wl-copy; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        notify "Missing $cmd — run: sudo pacman -S grim slurp satty"
+        exit 1
+    fi
+done
+
+case "$MODE" in
+    area)
+        command -v slurp >/dev/null 2>&1 || { notify "Missing slurp"; exit 1; }
+        GEOM=$(slurp -b '#1a1b2688' -c '#7aa2f7ff' -s '#7aa2f722') || exit 0
+        grim -g "$GEOM" "$FILE"
+        wl-copy < "$FILE"
+        notify "Saved & copied area screenshot: $(basename "$FILE")"
+        ;;
+    full)
+        MON=$(hyprctl monitors -j | python3 -c 'import sys,json; ms=json.load(sys.stdin); print(next((m["name"] for m in ms if m.get("focused")), ms[0]["name"]))')
+        grim -o "$MON" "$FILE"
+        wl-copy < "$FILE"
+        notify "Saved & copied $MON screenshot: $(basename "$FILE")"
+        ;;
+    edit)
+        command -v slurp >/dev/null 2>&1 || { notify "Missing slurp"; exit 1; }
+        command -v satty >/dev/null 2>&1 || { notify "Missing satty — run: sudo pacman -S satty"; exit 1; }
+        GEOM=$(slurp -b '#1a1b2688' -c '#bb9af7ff' -s '#bb9af722') || exit 0
+        grim -g "$GEOM" -t ppm - | satty --filename - --output-filename "$FILE" --copy-command wl-copy
+        ;;
+    *)
+        echo "Usage: screenshot [area|full|edit]" >&2
+        exit 1
+        ;;
+esac

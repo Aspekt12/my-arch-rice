@@ -1,0 +1,23 @@
+# Tokyo Night Nano Configuration
+include "/usr/share/nano/*.nanorc"
+include "/usr/share/nano/extra/*.nanorc"
+
+set linenumbers
+set mouse
+set autoindent
+set tabsize 4
+set tabstospaces
+set softwrap
+set atblanks
+set indicator
+set minibar
+set zap
+
+set titlecolor bold,lightwhite,blue
+set promptcolor bold,lightwhite,blue
+set statuscolor bold,lightcyan,black
+set errorcolor bold,lightwhite,red
+set selectedcolor black,lightcyan
+set numbercolor brightblack
+set keycolor bold,lightblue
+set functioncolor white

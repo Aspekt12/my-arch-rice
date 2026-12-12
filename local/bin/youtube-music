@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Terminal YouTube Music (cliamp)
+if [[ -t 0 && -t 1 && "${1:-}" != "--gui" ]]; then
+    exec "$HOME/.local/bin/cliamp" --provider ytmusic "$@"
+else
+    [[ "${1:-}" == "--gui" ]] && shift
+    exec kitty --class ytm-tui -e "$HOME/.local/bin/cliamp" --provider ytmusic "$@"
+fi

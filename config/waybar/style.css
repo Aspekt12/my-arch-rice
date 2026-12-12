@@ -1,0 +1,267 @@
+/* Tokyo Night Waybar Style */
+@define-color bg rgba(26, 27, 38, 0.92);
+@define-color bg_alt #24283b;
+@define-color fg #c0caf5;
+@define-color muted #565f89;
+@define-color blue #7aa2f7;
+@define-color cyan #7dcfff;
+@define-color purple #bb9af7;
+@define-color green #9ece6a;
+@define-color yellow #e0af68;
+@define-color red #f7768e;
+
+* {
+  border: none;
+  border-radius: 0;
+  font-family: "Hack Nerd Font Mono", monospace;
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 0;
+}
+
+window#waybar {
+  background: transparent;
+  color: @fg;
+}
+
+.modules-left,
+.modules-center,
+.modules-right {
+  background: @bg;
+  border: 1px solid rgba(122, 162, 247, 0.25);
+  border-radius: 8px;
+  padding: 2px 6px;
+}
+
+/* Workspaces */
+#workspaces {
+  padding: 0 2px;
+}
+
+#workspaces button {
+  color: @muted;
+  background: transparent;
+  padding: 2px 7px;
+  margin: 2px 2px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+#workspaces button.active {
+  color: #1a1b26;
+  background: @blue;
+}
+
+#workspaces button:hover {
+  color: @fg;
+  background: @bg_alt;
+}
+
+#window {
+  color: @fg;
+  padding: 0 10px;
+  font-weight: 500;
+}
+
+/* Center clock */
+#clock {
+  color: @cyan;
+  padding: 2px 10px;
+}
+
+/* Right modules */
+#tray,
+#custom-updatespacman,
+#backlight,
+#pulseaudio,
+#network,
+#custom-vpn,
+#bluetooth,
+#cpu,
+#temperature,
+#memory,
+#battery,
+#custom-profile,
+#custom-nightlight,
+#custom-dnd,
+#custom-monitors,
+#custom-wallpaper,
+#custom-nowplaying,
+#custom-power,
+#custom-cheatsheet {
+  padding: 2px 8px;
+  margin: 2px 1px;
+  border-radius: 6px;
+  color: @fg;
+}
+
+#backlight {
+  color: @yellow;
+}
+
+#pulseaudio {
+  color: @purple;
+}
+
+#pulseaudio.muted {
+  color: @muted;
+}
+
+#network {
+  color: @cyan;
+}
+
+#network.disconnected {
+  color: @red;
+}
+
+#custom-vpn.connected {
+  color: @green;
+}
+
+#custom-vpn.disconnected {
+  color: @muted;
+}
+
+#bluetooth {
+  color: @blue;
+}
+
+#bluetooth.disabled,
+#bluetooth.off {
+  color: @muted;
+}
+
+#cpu,
+#temperature,
+#memory {
+  color: @fg;
+}
+
+#temperature {
+  color: @yellow;
+}
+
+#temperature.critical {
+  color: @bg;
+  background: @red;
+}
+
+#battery {
+  color: @green;
+}
+
+#battery.charging,
+#battery.plugged {
+  color: @cyan;
+}
+
+#battery.warning:not(.charging) {
+  color: @yellow;
+}
+
+#battery.critical:not(.charging) {
+  color: @bg;
+  background: @red;
+}
+
+#custom-monitors,
+#custom-wallpaper,
+#custom-cheatsheet {
+  background: @bg_alt;
+  padding: 2px 9px;
+}
+
+#custom-monitors {
+  color: @cyan;
+}
+
+#custom-monitors:hover {
+  color: #1a1b26;
+  background: @cyan;
+}
+
+#custom-wallpaper {
+  color: @purple;
+}
+
+#custom-wallpaper:hover {
+  color: #1a1b26;
+  background: @purple;
+}
+
+#custom-cheatsheet {
+  color: @blue;
+}
+
+#custom-cheatsheet:hover {
+  color: #1a1b26;
+  background: @blue;
+}
+
+#custom-nowplaying {
+  color: @purple;
+  padding: 2px 10px;
+}
+
+#custom-nowplaying.paused {
+  color: @muted;
+}
+
+#custom-power {
+  color: @red;
+  background: @bg_alt;
+  padding: 2px 9px;
+}
+
+#custom-power:hover {
+  color: #1a1b26;
+  background: @red;
+}
+
+#custom-profile {
+  background: @bg_alt;
+  padding: 2px 8px;
+}
+
+#custom-profile.perf {
+  color: @red;
+}
+
+#custom-profile.balanced {
+  color: @blue;
+}
+
+#custom-profile.battery {
+  color: @cyan;
+}
+
+#custom-profile.ultra {
+  color: @green;
+}
+
+#custom-nightlight.on {
+  color: @yellow;
+}
+
+#custom-nightlight.off {
+  color: @muted;
+}
+
+#custom-dnd.normal {
+  color: @fg;
+}
+
+#custom-dnd.dnd {
+  color: @red;
+}
+
+tooltip {
+  background: @bg;
+  border: 1px solid @blue;
+  border-radius: 8px;
+}
+
+tooltip label {
+  color: @fg;
+}

@@ -1,0 +1,14 @@
+{
+  "default_category": null,
+  "confirm_power_actions": true,
+  "confirm_bluetooth_remove": true,
+  "poll_interval_secs": 3,
+  "telemetry_enabled": false,
+  "theme": {
+    "primary_border_color": "#7aa2f7",
+    "active_item_highlight": "#bb9af7",
+    "accent_color": "#7dcfff",
+    "text_color": "#c0caf5",
+    "secondary_text_color": "#565f89"
+  }
+}

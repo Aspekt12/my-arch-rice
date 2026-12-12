@@ -1,0 +1,4 @@
+[soe][Maximizer#0]
+outputGain=-0.5
+release=35
+threshold=-3

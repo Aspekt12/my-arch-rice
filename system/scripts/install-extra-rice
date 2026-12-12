@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Install additional Arch packages for the desktop rice
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+PKGS=(
+    hyprsunset
+    hyprpicker
+    udiskie
+    mpv
+    swayimg
+    zathura
+    zathura-pdf-mupdf
+    nvidia-prime
+    gamemode
+    kdeconnect
+)
+
+echo "==> Installing extra rice packages via pacman..."
+pacman -S --needed "${PKGS[@]}"
+
+TARGET_USER="${SUDO_USER:-}"
+if [[ -n "$TARGET_USER" && "$TARGET_USER" != "root" ]]; then
+    TARGET_UID="$(id -u "$TARGET_USER")"
+    RUNTIME_DIR="/run/user/${TARGET_UID}"
+    if [[ -d "${RUNTIME_DIR}/hypr" ]]; then
+        SIG="$(find "${RUNTIME_DIR}/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | head -n 1 || true)"
+        if [[ -n "$SIG" ]]; then
+            echo "==> Starting session daemons in active Hyprland session..."
+            runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="$RUNTIME_DIR" HYPRLAND_INSTANCE_SIGNATURE="$SIG" bash -lc '
+                pgrep -x udiskie >/dev/null 2>&1 || hyprctl dispatch "hl.dsp.exec_cmd(\"udiskie --tray\")" >/dev/null 2>&1 || true
+                pgrep -x kdeconnectd >/dev/null 2>&1 || hyprctl dispatch "hl.dsp.exec_cmd(\"kdeconnectd\")" >/dev/null 2>&1 || true
+                pgrep -x kdeconnect-indicator >/dev/null 2>&1 || hyprctl dispatch "hl.dsp.exec_cmd(\"kdeconnect-indicator\")" >/dev/null 2>&1 || true
+            ' || true
+        fi
+    fi
+fi
+
+echo "==> All extra rice packages installed!"

@@ -1,0 +1,2 @@
+--no-js-runtimes
+--js-runtimes bun:__HOME__/.local/bin/bun

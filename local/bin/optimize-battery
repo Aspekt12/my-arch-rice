@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Re-running with sudo..."
+    exec sudo "$0" "$@"
+fi
+
+echo "==> Stopping and masking conflicting power-profiles-daemon..."
+systemctl stop power-profiles-daemon 2>/dev/null || true
+systemctl mask power-profiles-daemon 2>/dev/null || true
+
+echo "==> Writing /etc/tlp.d/01-precision-battery.conf..."
+mkdir -p /etc/tlp.d
+cat <<'TLPCONF' > /etc/tlp.d/01-precision-battery.conf
+# Dell Precision 5550 (i7-10850H + Quadro T1000) Battery Optimization
+CPU_SCALING_GOVERNOR_ON_AC=powersave
+CPU_SCALING_GOVERNOR_ON_BAT=powersave
+
+CPU_ENERGY_PERF_POLICY_ON_AC=balance_performance
+CPU_ENERGY_PERF_POLICY_ON_BAT=power
+
+CPU_MIN_PERF_ON_AC=15
+CPU_MAX_PERF_ON_AC=100
+CPU_MIN_PERF_ON_BAT=15
+CPU_MAX_PERF_ON_BAT=70
+
+CPU_BOOST_ON_AC=1
+CPU_BOOST_ON_BAT=0
+
+PLATFORM_PROFILE_ON_AC=balanced
+PLATFORM_PROFILE_ON_BAT=quiet
+
+RUNTIME_PM_ON_AC=on
+RUNTIME_PM_ON_BAT=auto
+PCIE_ASPM_ON_AC=default
+PCIE_ASPM_ON_BAT=powersupersave
+
+WIFI_PWR_ON_AC=off
+WIFI_PWR_ON_BAT=on
+USB_AUTOSUSPEND=1
+SOUND_POWER_SAVE_ON_BAT=1
+
+# Preserve battery longevity (currently ~59% health)
+START_CHARGE_THRESH_BAT0=75
+STOP_CHARGE_THRESH_BAT0=85
+TLPCONF
+
+echo "==> Enabling and starting TLP + thermald..."
+systemctl enable --now tlp.service thermald.service
+tlp start
+
+echo "==> Done! Current status:"
+tlp-stat -s -p | grep -E 'TLP profile|Power source|energy_performance_preference|platform_profile|Warning' || true
+echo ""
+echo "Note: If 'nvidia-smi' still reports a driver/library mismatch, reboot once so NVIDIA D3cold runtime PM takes full effect."

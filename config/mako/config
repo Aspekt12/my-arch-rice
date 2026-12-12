@@ -1,0 +1,21 @@
+# Tokyo Night Mako Notifications
+font=Hack Nerd Font Mono 10
+background-color=#1a1b26ee
+text-color=#c0caf5
+border-color=#7aa2f7
+border-size=2
+border-radius=8
+padding=10
+margin=10
+default-timeout=4500
+ignore-timeout=0
+max-visible=4
+layer=overlay
+progress-color=over #33467c
+
+[urgency=high]
+border-color=#f7768e
+default-timeout=0
+
+[mode=do-not-disturb]
+invisible=1

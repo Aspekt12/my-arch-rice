@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Tokyo Night Power & Performance Studio TUI & CLI."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE_FILE = Path.home() / ".local/state/battery-mode/eco"
+TUNE_BIN = str(Path.home() / ".local/bin/power-tune")
+
+B = "\033[1;34m"
+C = "\033[1;36m"
+P = "\033[1;35m"
+G = "\033[1;32m"
+Y = "\033[1;33m"
+M = "\033[1;31m"
+D = "\033[2;37m"
+W = "\033[0;37m"
+R = "\033[0m"
+
+
+def read_sys(path, default="unknown"):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return default
+
+
+def wattage():
+    try:
+        v = int(read_sys("/sys/class/power_supply/BAT0/voltage_now"))
+        c = int(read_sys("/sys/class/power_supply/BAT0/current_now"))
+        return f"{(v * c) / 1e12:.2f} W"
+    except ValueError:
+        return "N/A"
+
+
+def backlight_pct():
+    try:
+        cur = int(subprocess.check_output(["brightnessctl", "get"], text=True).strip())
+        mx = int(subprocess.check_output(["brightnessctl", "max"], text=True).strip())
+        return f"{round(cur * 100 / mx)}%"
+    except Exception:
+        return "?"
+
+
+def is_eco():
+    return STATE_FILE.exists() and STATE_FILE.read_text().strip() == "1"
+
+
+def set_eco(enable: bool, notify=True):
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if enable:
+        lua = (
+            "hl.config({ debug = { vfr = true }, decoration = { blur = { enabled = false }, glow = { enabled = false }, inactive_opacity = 1.0 }, "
+            "animations = { enabled = false } })"
+        )
+        subprocess.run(["hyprctl", "eval", lua], stdout=subprocess.DEVNULL, check=True)
+        STATE_FILE.write_text("1\n")
+        msg = "Eco mode ON (blur, glow & animations disabled)"
+    else:
+        lua = (
+            "hl.config({ debug = { vfr = false }, decoration = { blur = { enabled = true }, glow = { enabled = true }, inactive_opacity = 0.96 }, "
+            "animations = { enabled = true } })"
+        )
+        subprocess.run(["hyprctl", "eval", lua], stdout=subprocess.DEVNULL, check=True)
+        STATE_FILE.write_text("0\n")
+        msg = "Eco mode OFF (full Tokyo Night effects)"
+    if notify:
+        subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(7aa2f7)", msg], check=False)
+    return msg
+
+
+def run_tune(*args):
+    res = subprocess.run(["sudo", TUNE_BIN, *args])
+    return res.returncode == 0
+
+
+def show_status():
+    cap = read_sys("/sys/class/power_supply/BAT0/capacity")
+    stat = read_sys("/sys/class/power_supply/BAT0/status")
+    gov = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+    epp = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+    prof = read_sys("/sys/firmware/acpi/platform_profile")
+    turbo = "OFF" if read_sys("/sys/devices/system/cpu/intel_pstate/no_turbo") == "1" else "ON"
+    maxp = read_sys("/sys/devices/system/cpu/intel_pstate/max_perf_pct")
+    nv = read_sys("/sys/bus/pci/devices/0000:01:00.0/power/runtime_status")
+    eco = "ON" if is_eco() else "OFF"
+    print(f"BAT {cap}% ({stat}) {wattage()} | {prof}/{gov}/{epp} Turbo:{turbo} Max:{maxp}% | dGPU:{nv} | Eco:{eco}")
+
+
+def pick_choice(prompt, options):
+    print()
+    for idx, (label, _) in enumerate(options, 1):
+        print(f"    {Y}[{idx}]{R} {label}")
+    ch = input(f"\n{C}  {prompt}: {R}").strip()
+    if ch.isdigit() and 1 <= int(ch) <= len(options):
+        return options[int(ch) - 1][1]
+    return None
+
+
+def tui():
+    while True:
+        os.system("clear")
+        cap = read_sys("/sys/class/power_supply/BAT0/capacity")
+        stat = read_sys("/sys/class/power_supply/BAT0/status")
+        gov = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        epp = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+        prof = read_sys("/sys/firmware/acpi/platform_profile")
+        turbo_off = read_sys("/sys/devices/system/cpu/intel_pstate/no_turbo") == "1"
+        maxp = read_sys("/sys/devices/system/cpu/intel_pstate/max_perf_pct")
+        t_start = read_sys("/sys/class/power_supply/BAT0/charge_control_start_threshold")
+        t_end = read_sys("/sys/class/power_supply/BAT0/charge_control_end_threshold")
+        nv = read_sys("/sys/bus/pci/devices/0000:01:00.0/power/runtime_status")
+        eco = is_eco()
+        bl = backlight_pct()
+        acpi_b = subprocess.getoutput("acpi -b")
+
+        p_col = M if prof == "performance" else (C if prof == "balanced" else G)
+        e_col = M if epp == "performance" else (C if "balance" in epp else G)
+
+        print(f"{B}======================================================================{R}")
+        print(f"{C}                  POWER & PERFORMANCE STUDIO{R}")
+        print(f"{B}======================================================================{R}\n")
+        print(f"  {P}LIVE TELEMETRY{R}")
+        print(f"    Battery   : {Y}{cap}% ({stat}){R}  •  Draw: {C}{wattage()}{R}  •  Limits: {W}{t_start}%–{t_end}%{R}")
+        print(f"    ACPI      : {D}{acpi_b}{R}")
+        print(f"    Profile   : {p_col}{prof}{R}   Gov: {W}{gov}{R}   EPP: {e_col}{epp}{R}")
+        print(f"    CPU Turbo : {D if turbo_off else M}{'OFF' if turbo_off else 'ON'}{R}   Max Perf: {W}{maxp}%{R}   dGPU: {G if nv == 'suspended' else M}{nv}{R}")
+        print(f"    Visuals   : Hyprland Eco {G if eco else D}{'ON' if eco else 'OFF'}{R}   Backlight: {Y}{bl}{R}\n")
+
+        print(f"  {P}QUICK PROFILES{R}  {D}(presets tune ACPI + CPU + Turbo + Max%){R}")
+        print(f"    {Y}[1]{R} {G}Ultra Saver{R}  quiet • power • no turbo • 55% • Eco ON • 25% bl")
+        print(f"    {Y}[2]{R} {C}Battery{R}      quiet • balance_power • no turbo • 70% • Eco OFF")
+        print(f"    {Y}[3]{R} {B}Balanced{R}     balanced • balance_perf • turbo ON • 100%")
+        print(f"    {Y}[4]{R} {M}Performance{R}  performance • performance • turbo ON • 100% • Eco OFF\n")
+
+        print(f"  {P}FINE TUNING{R}")
+        print(f"    {Y}[a]{R} Toggle Hyprland Eco ({'OFF' if eco else 'ON'})      {Y}[e]{R} Turbo ({'ON' if turbo_off else 'OFF'}) / Max CPU %")
+        print(f"    {Y}[b]{R} Set Backlight % ({bl})         {Y}[f]{R} CPU Governor ({gov})")
+        print(f"    {Y}[c]{R} ACPI Platform ({prof})    {Y}[g]{R} Charge Limits ({t_start}-{t_end}%)")
+        print(f"    {Y}[d]{R} CPU EPP ({epp})       {Y}[t]{R} Re-apply TLP defaults\n")
+        print(f"    {Y}[q]{R} Quit\n")
+
+        ch = input(f"{C}  Select option: {R}").strip().lower()
+        if ch in ("q", ""):
+            break
+        elif ch == "1":
+            if run_tune("ultra-saver"):
+                set_eco(True, notify=False)
+                subprocess.run(["brightnessctl", "set", "25%"], stdout=subprocess.DEVNULL, check=False)
+                subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(9ece6a)", "Power: Ultra Saver"], check=False)
+        elif ch == "2":
+            if run_tune("battery"):
+                set_eco(False, notify=False)
+                subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(7dcfff)", "Power: Battery"], check=False)
+        elif ch == "3":
+            if run_tune("balanced"):
+                set_eco(False, notify=False)
+                subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(7aa2f7)", "Power: Balanced"], check=False)
+        elif ch == "4":
+            if run_tune("performance"):
+                set_eco(False, notify=False)
+                subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(f7768e)", "Power: Performance"], check=False)
+        elif ch == "a":
+            set_eco(not eco)
+        elif ch == "b":
+            val = pick_choice("Backlight", [("15%", "15%"), ("25%", "25%"), ("45%", "45%"), ("70%", "70%"), ("100%", "100%")])
+            if val:
+                subprocess.run(["brightnessctl", "set", val], stdout=subprocess.DEVNULL, check=False)
+        elif ch == "c":
+            val = pick_choice("ACPI Platform", [("cool", "cool"), ("quiet", "quiet"), ("balanced", "balanced"), ("performance", "performance")])
+            if val:
+                run_tune("platform", val)
+        elif ch == "d":
+            val = pick_choice("CPU EPP", [("power", "power"), ("balance_power", "balance_power"), ("balance_performance", "balance_performance"), ("performance", "performance")])
+            if val:
+                run_tune("epp", val)
+        elif ch == "e":
+            act = pick_choice("Turbo & Max CPU %", [
+                ("Toggle Turbo Boost", "turbo"),
+                ("Max Perf 55%", "55"),
+                ("Max Perf 70%", "70"),
+                ("Max Perf 85%", "85"),
+                ("Max Perf 100%", "100"),
+            ])
+            if act == "turbo":
+                run_tune("turbo", "on" if turbo_off else "off")
+            elif act:
+                run_tune("maxperf", act)
+        elif ch == "f":
+            val = pick_choice("CPU Governor", [("powersave", "powersave"), ("performance", "performance")])
+            if val:
+                run_tune("governor", val)
+        elif ch == "g":
+            val = pick_choice("Charge Thresholds", [
+                ("60% - 80% (Max longevity)", ("60", "80")),
+                ("75% - 85% (Daily balanced)", ("75", "85")),
+                ("80% - 100% (Full travel charge)", ("80", "100")),
+            ])
+            if val:
+                if not run_tune("thresholds", val[0], val[1]):
+                    print(f"\n  {M}BIOS may lock thresholds to Adaptive.{R}")
+                    time.sleep(1.5)
+        elif ch == "t":
+            run_tune("tlp")
+            time.sleep(0.8)
+
+
+
+def pill_json():
+    import json
+    prof = read_sys("/sys/firmware/acpi/platform_profile")
+    epp = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+    turbo_off = read_sys("/sys/devices/system/cpu/intel_pstate/no_turbo") == "1"
+    maxp = read_sys("/sys/devices/system/cpu/intel_pstate/max_perf_pct")
+    if prof == "performance" or epp == "performance":
+        icon, cls, label = "⚡", "perf", "Performance"
+    elif prof == "balanced":
+        icon, cls, label = "⚖", "balanced", "Balanced"
+    elif turbo_off and int(maxp or 100) <= 60:
+        icon, cls, label = "󰌪", "ultra", "Ultra Saver"
+    else:
+        icon, cls, label = "󰌪", "battery", "Battery"
+    tip = (
+        f"<b>Power Profile: {label}</b>\n"
+        f"Platform: {prof} • EPP: {epp}\n"
+        f"Turbo: {'OFF' if turbo_off else 'ON'} • Max CPU: {maxp}%\n"
+        f"Draw: {wattage()}\n"
+        f"<small>Left: Cycle profile | Right: Power &amp; Perf Studio</small>"
+    )
+    print(json.dumps({"text": icon, "tooltip": tip, "class": cls}, ensure_ascii=False))
+
+
+def cycle_profile():
+    prof = read_sys("/sys/firmware/acpi/platform_profile")
+    epp = read_sys("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
+    if prof == "quiet" or epp in ("power", "balance_power"):
+        nxt, col, lbl = "balanced", "rgb(7aa2f7)", "Power: Balanced ⚖"
+    elif prof == "balanced":
+        nxt, col, lbl = "performance", "rgb(f7768e)", "Power: Performance ⚡"
+    else:
+        nxt, col, lbl = "battery", "rgb(7dcfff)", "Power: Battery Saver 󰌪"
+    res = subprocess.run(["sudo", "-n", TUNE_BIN, nxt], capture_output=True)
+    if res.returncode == 0:
+        if nxt != "ultra-saver":
+            set_eco(False, notify=False)
+        subprocess.run(["hyprctl", "notify", "-1", "2200", col, lbl], check=False)
+        subprocess.run(["pkill", "-RTMIN+9", "waybar"], check=False)
+    else:
+        subprocess.Popen(["kitty", "--class", "power-tui", "-e", str(Path.home() / ".local/bin/battery-mode")], start_new_session=True)
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else "menu"
+    if arg == "on":
+        print(set_eco(True))
+    elif arg == "off":
+        print(set_eco(False))
+    elif arg == "toggle":
+        print(set_eco(not is_eco()))
+    elif arg == "status":
+        show_status()
+    elif arg == "pill":
+        pill_json()
+    elif arg == "cycle":
+        cycle_profile()
+    else:
+        tui()

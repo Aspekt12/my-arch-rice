@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# One-shot system setup for remaining Tokyo Night rice packages, sudoers rule, and Ly login manager
+set -euo pipefail
+
+USER_NAME="${SUDO_USER:-$(logname 2>/dev/null || whoami)}"
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+echo "==> Installing official Arch rice packages..."
+pacman -S --needed --noconfirm \
+    fuzzel swayosd eza bat fzf zoxide git-delta \
+    ly qt6ct kvantum papirus-icon-theme nwg-displays \
+    wireguard-tools openvpn systemd-resolvconf wgcf proton-vpn-cli
+
+echo "==> Installing Brave Browser (AUR) as $USER_NAME..."
+sudo -u "$USER_NAME" yay -S --needed --noconfirm brave-bin || true
+
+echo "==> Building bat TokyoNight theme cache..."
+sudo -u "$USER_NAME" bat cache --build || true
+
+echo "==> Updating icon themes to Papirus-Dark..."
+for f in "$USER_HOME/.config/gtk-3.0/settings.ini" "$USER_HOME/.config/gtk-4.0/settings.ini"; do
+    if [[ -f "$f" ]]; then
+        sed -i 's/^gtk-icon-theme-name=.*/gtk-icon-theme-name=Papirus-Dark/' "$f"
+    fi
+done
+if [[ -f "$USER_HOME/.config/kdeglobals" ]]; then
+    sed -i 's/^Theme=.*/Theme=Papirus-Dark/' "$USER_HOME/.config/kdeglobals"
+fi
+sudo -u "$USER_NAME" gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' 2>/dev/null || true
+
+echo "==> Enabling passwordless power-tune for 1-click Waybar profile switching..."
+TMP_SUDO="/tmp/power-tune.sudoers"
+cat <<SUDOEOF > "$TMP_SUDO"
+$USER_NAME ALL=(root) NOPASSWD: $USER_HOME/.local/bin/power-tune *
+$USER_NAME ALL=(root) NOPASSWD: $USER_HOME/.local/bin/vpn-ctl *
+SUDOEOF
+chmod 0440 "$TMP_SUDO"
+visudo -cf "$TMP_SUDO"
+mv "$TMP_SUDO" /etc/sudoers.d/power-tune
+
+echo "==> Configuring Ly TUI Display Manager (Tokyo Night)..."
+if [[ -f /etc/ly/config.ini ]]; then
+    sed -i 's/^#*\s*bg\s*=.*/bg = 0x001a1b26/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*fg\s*=.*/fg = 0x00c0caf5/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*border_fg\s*=.*/border_fg = 0x007aa2f7/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*error_fg\s*=.*/error_fg = 0x00f7768e/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*animate\s*=.*/animate = true/' /etc/ly/config.ini || true
+    sed -i 's/^#*\s*animation\s*=.*/animation = matrix/' /etc/ly/config.ini || true
+fi
+if systemctl list-unit-files | grep -q '^ly@\.service'; then
+    systemctl enable ly@tty2.service || true
+elif systemctl list-unit-files | grep -q '^ly\.service'; then
+    systemctl enable ly.service || true
+fi
+
+echo "==> Starting swayosd & launcher refresh in user session..."
+echo "All done! Log out or press SUPER+R to enjoy fuzzel, swayosd, eza/bat/fzf/zoxide, and Ly on next boot."

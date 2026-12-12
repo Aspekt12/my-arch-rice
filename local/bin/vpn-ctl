@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Root helper to bring WireGuard (.conf) or OpenVPN (.ovpn) tunnels up/down
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+STATE_FILE="/run/vpn-active"
+OVPN_PID="/run/vpn-ovpn.pid"
+
+disconnect_all() {
+    # Stop active WireGuard config recorded in STATE_FILE
+    if [[ -f "$STATE_FILE" ]]; then
+        IFS='|' read -r kind name path < "$STATE_FILE" || true
+        if [[ "$kind" == "wg" && -n "${path:-}" && -f "$path" ]]; then
+            wg-quick down "$path" 2>/dev/null || true
+        elif [[ "$kind" == "ovpn" && -f "$OVPN_PID" ]]; then
+            kill "$(cat "$OVPN_PID")" 2>/dev/null || true
+            rm -f "$OVPN_PID"
+        fi
+        rm -f "$STATE_FILE"
+    fi
+    # Fallback: bring down any remaining wireguard interfaces or openvpn daemons
+    for iface in $(ip -o link show type wireguard 2>/dev/null | awk -F: '{print $2}' | tr -d ' '); do
+        wg-quick down "$iface" 2>/dev/null || ip link delete dev "$iface" 2>/dev/null || true
+    done
+    pkill -x openvpn 2>/dev/null || true
+    rm -f "$OVPN_PID" "$STATE_FILE"
+}
+
+cmd="${1:-}"
+case "$cmd" in
+    up)
+        path="${2:-}"
+        [[ -f "$path" ]] || { echo "Config not found: $path" >&2; exit 1; }
+        disconnect_all
+        name="$(basename "$path")"
+        name="${name%.*}"
+        if [[ "$path" == *.ovpn ]]; then
+            openvpn --config "$path" --daemon --writepid "$OVPN_PID" --log /tmp/openvpn-client.log
+            echo "ovpn|${name}|${path}" > "$STATE_FILE"
+        else
+            wg-quick up "$path"
+            echo "wg|${name}|${path}" > "$STATE_FILE"
+        fi
+        ;;
+    down)
+        disconnect_all
+        ;;
+    *)
+        echo "Usage: vpn-ctl <up <config-path>|down>" >&2
+        exit 1
+        ;;
+esac

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Clamshell handler: disable eDP-1 on lid close ONLY when an external monitor is connected
+set -euo pipefail
+
+has_ext=$(hyprctl monitors all -j | python3 -c 'import sys,json; print(1 if any(not m["name"].startswith("eDP-") for m in json.load(sys.stdin)) else 0)')
+
+case "${1:-}" in
+    close)
+        if [[ "$has_ext" == "1" ]]; then
+            hyprctl eval 'hl.monitor({ output = "eDP-1", disabled = true })' >/dev/null
+        fi
+        ;;
+    open)
+        hyprctl reload >/dev/null
+        ;;
+esac

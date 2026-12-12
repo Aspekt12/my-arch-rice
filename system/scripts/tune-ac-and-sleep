@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Enable cool/quiet AC mode (dGPU runtime PM + quiet fan profile) and safe s2idle suspend
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+TLP_CONF="/etc/tlp.d/01-precision-battery.conf"
+if [[ -f "$TLP_CONF" ]]; then
+    echo "==> Tuning /etc/tlp.d/01-precision-battery.conf for cool & quiet AC..."
+    sed -i 's/^PLATFORM_PROFILE_ON_AC=.*/PLATFORM_PROFILE_ON_AC=quiet/' "$TLP_CONF"
+    sed -i 's/^RUNTIME_PM_ON_AC=.*/RUNTIME_PM_ON_AC=auto/' "$TLP_CONF"
+    sed -i 's/^PCIE_ASPM_ON_AC=.*/PCIE_ASPM_ON_AC=powersave/' "$TLP_CONF"
+    sed -i 's/^CPU_ENERGY_PERF_POLICY_ON_AC=.*/CPU_ENERGY_PERF_POLICY_ON_AC=balance_power/' "$TLP_CONF"
+    tlp start
+fi
+
+echo "==> Ensuring NVIDIA suspend/resume/hibernate services are enabled..."
+systemctl enable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service 2>/dev/null || true
+
+echo "==> Done!"
+echo "Sleep mode: $(cat /sys/power/mem_sleep)"
+echo "dGPU power/control: $(cat /sys/bus/pci/devices/0000:01:00.0/power/control) ($(cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status))"
+echo "Platform profile: $(cat /sys/firmware/acpi/platform_profile)"

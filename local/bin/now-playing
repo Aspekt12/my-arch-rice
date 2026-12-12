@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Reliable Waybar now-playing JSON emitter (cliamp IPC -> playerctl fallback)."""
+
+import html
+import json
+import subprocess
+from pathlib import Path
+
+CLIAMP = str(Path.home() / ".local/bin/cliamp")
+
+
+def fmt_time(secs):
+    secs = max(0, int(secs))
+    return f"{secs // 60}:{secs % 60:02d}"
+
+
+def trunc(s, limit=34):
+    s = " ".join(s.split())
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def from_cliamp():
+    try:
+        res = subprocess.run([CLIAMP, "status", "--json"], capture_output=True, text=True, timeout=0.6)
+        if res.returncode != 0:
+            return None
+        d = json.loads(res.stdout)
+        state = d.get("state", "")
+        if state not in ("playing", "paused"):
+            return None
+        tr = d.get("track") or {}
+        title = tr.get("title") or "Unknown Track"
+        artist = tr.get("artist") or ""
+        label = f"{title} — {artist}" if artist else title
+        icon = "󰎆" if state == "playing" else "󰏤"
+        pos = fmt_time(d.get("position", 0))
+        dur = fmt_time(d.get("duration", 0))
+        tip = (
+            f"<b>{html.escape(title)}</b>\n"
+            f"{html.escape(artist) if artist else 'cliamp'}\n"
+            f"{pos} / {dur}  •  {state}\n"
+            f"<small>Left: Play/Pause | Scroll: Prev/Next | Right: Open</small>"
+        )
+        return {
+            "text": f"{icon} {trunc(label)}",
+            "tooltip": tip,
+            "class": state,
+        }
+    except Exception:
+        return None
+
+
+def from_playerctl():
+    try:
+        st = subprocess.run(["playerctl", "status"], capture_output=True, text=True, timeout=0.5)
+        state = st.stdout.strip().lower()
+        if st.returncode != 0 or state not in ("playing", "paused"):
+            return None
+        meta = subprocess.run(
+            ["playerctl", "metadata", "--format", "{{title}}\t{{artist}}\t{{playerName}}"],
+            capture_output=True,
+            text=True,
+            timeout=0.5,
+        )
+        parts = meta.stdout.rstrip("\n").split("\t")
+        title = parts[0] if parts else ""
+        artist = parts[1] if len(parts) > 1 else ""
+        player = parts[2] if len(parts) > 2 else "player"
+        if not title:
+            return None
+        label = f"{title} — {artist}" if artist else title
+        icon = "󰎆" if state == "playing" else "󰏤"
+        tip = (
+            f"<b>{html.escape(title)}</b>\n"
+            f"{html.escape(artist) if artist else html.escape(player)}\n"
+            f"{state} ({html.escape(player)})\n"
+            f"<small>Left: Play/Pause | Scroll: Prev/Next</small>"
+        )
+        return {
+            "text": f"{icon} {trunc(label)}",
+            "tooltip": tip,
+            "class": state,
+        }
+    except Exception:
+        return None
+
+
+def main():
+    out = from_cliamp() or from_playerctl() or {"text": "", "tooltip": "", "class": "stopped"}
+    print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

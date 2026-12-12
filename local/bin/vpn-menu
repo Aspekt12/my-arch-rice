@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Tokyo Night VPN Manager (User WG/OpenVPN configs + Free Trustworthy Providers)."""
+
+import html
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+USER_VPN_DIR = Path.home() / ".config/vpn"
+SYS_WG_DIR = Path("/etc/wireguard")
+STATE_DIR = Path.home() / ".local/state/vpn"
+LAST_FILE = STATE_DIR / "last_config"
+RUN_STATE = Path("/run/vpn-active")
+VPN_CTL = str(Path.home() / ".local/bin/vpn-ctl")
+
+B = "\033[1;34m"
+C = "\033[1;36m"
+P = "\033[1;35m"
+G = "\033[1;32m"
+Y = "\033[1;33m"
+M = "\033[1;31m"
+D = "\033[2;37m"
+W = "\033[0;37m"
+R = "\033[0m"
+
+
+def get_configs():
+    configs = []
+    if USER_VPN_DIR.exists():
+        for p in sorted(USER_VPN_DIR.iterdir()):
+            if p.is_file() and p.suffix.lower() in (".conf", ".ovpn"):
+                kind = "OpenVPN" if p.suffix.lower() == ".ovpn" else "WireGuard"
+                configs.append({"name": p.stem, "kind": kind, "path": str(p), "scope": "user"})
+    if SYS_WG_DIR.exists() and os.access(SYS_WG_DIR, os.R_OK):
+        for p in sorted(SYS_WG_DIR.glob("*.conf")):
+            configs.append({"name": p.stem, "kind": "WireGuard", "path": str(p), "scope": "sys"})
+    return configs
+
+
+def active_vpn():
+    if RUN_STATE.exists():
+        try:
+            kind, name, path = RUN_STATE.read_text().strip().split("|", 2)
+            return {"name": name, "kind": kind, "path": path}
+        except ValueError:
+            pass
+    # Detect WireGuard interface created outside vpn-ctl
+    try:
+        out = subprocess.check_output(["ip", "-o", "link", "show", "type", "wireguard"], text=True)
+        for line in out.splitlines():
+            iface = line.split(":", 2)[1].strip()
+            if iface:
+                return {"name": iface, "kind": "wg", "path": ""}
+    except Exception:
+        pass
+    # Detect OpenVPN
+    if subprocess.run(["pgrep", "-x", "openvpn"], stdout=subprocess.DEVNULL).returncode == 0:
+        return {"name": "OpenVPN", "kind": "ovpn", "path": ""}
+    # Detect Proton VPN / Tailscale
+    if shutil.which("protonvpn"):
+        st = subprocess.run(["protonvpn", "info"], capture_output=True, text=True)
+        if st.returncode == 0 and "Connected" in st.stdout:
+            return {"name": "Proton VPN", "kind": "proton", "path": ""}
+    if shutil.which("tailscale"):
+        st = subprocess.run(["tailscale", "status"], capture_output=True, text=True)
+        if st.returncode == 0 and "Tailscale is stopped" not in st.stdout:
+            return {"name": "Tailscale", "kind": "tailscale", "path": ""}
+    return None
+
+
+def pill_json():
+    act = active_vpn()
+    if act:
+        name = act["name"]
+        tip = (
+            f"<b>VPN Connected: {html.escape(name)}</b>\n"
+            f"Type: {html.escape(act['kind'])}\n"
+            f"<small>Left: VPN Menu | Right: Disconnect</small>"
+        )
+        print(json.dumps({"text": f"󰦝 {name}", "tooltip": tip, "class": "connected"}, ensure_ascii=False))
+    else:
+        tip = (
+            "<b>VPN: Disconnected</b>\n"
+            "Drop .conf / .ovpn into ~/.config/vpn/\n"
+            "<small>Left: VPN Menu | Right: Connect last</small>"
+        )
+        print(json.dumps({"text": "󰒃", "tooltip": tip, "class": "disconnected"}, ensure_ascii=False))
+
+
+def refresh_waybar():
+    subprocess.run(["pkill", "-RTMIN+10", "waybar"], check=False)
+
+
+def connect_path(path: str, non_interactive=False):
+    cmd = ["sudo", "-n", VPN_CTL, "up", path] if non_interactive else ["sudo", VPN_CTL, "up", path]
+    res = subprocess.run(cmd)
+    if res.returncode == 0:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        LAST_FILE.write_text(path + "\n")
+        subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(9ece6a)", f"VPN Connected: {Path(path).stem}"], check=False)
+        refresh_waybar()
+        return True
+    return False
+
+
+def disconnect(non_interactive=False):
+    cmd = ["sudo", "-n", VPN_CTL, "down"] if non_interactive else ["sudo", VPN_CTL, "down"]
+    res = subprocess.run(cmd)
+    if shutil.which("protonvpn"):
+        subprocess.run(["protonvpn", "disconnect"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if res.returncode == 0:
+        subprocess.run(["hyprctl", "notify", "-1", "2500", "rgb(f7768e)", "VPN Disconnected"], check=False)
+        refresh_waybar()
+        return True
+    return False
+
+
+def quick_toggle():
+    if active_vpn():
+        if not disconnect(non_interactive=True):
+            subprocess.Popen(["kitty", "--class", "floating-tui", "-e", str(Path.home() / ".local/bin/vpn-menu")], start_new_session=True)
+    elif LAST_FILE.exists() and Path(LAST_FILE.read_text().strip()).exists():
+        if not connect_path(LAST_FILE.read_text().strip(), non_interactive=True):
+            subprocess.Popen(["kitty", "--class", "floating-tui", "-e", str(Path.home() / ".local/bin/vpn-menu")], start_new_session=True)
+    else:
+        subprocess.Popen(["kitty", "--class", "floating-tui", "-e", str(Path.home() / ".local/bin/vpn-menu")], start_new_session=True)
+
+
+def setup_warp():
+    if not shutil.which("wgcf"):
+        print(f"\n  {M}wgcf is not installed.{R}")
+        print(f"  Install with: {Y}sudo pacman -S --needed wgcf wireguard-tools systemd-resolvconf{R}")
+        input(f"\n  {D}Press Enter...{R}")
+        return
+    wgcf_dir = STATE_DIR / "wgcf"
+    wgcf_dir.mkdir(parents=True, exist_ok=True)
+    acct = wgcf_dir / "wgcf-account.toml"
+    print(f"\n  {C}Generating free Cloudflare WARP WireGuard profile...{R}")
+    if not acct.exists():
+        subprocess.run(["wgcf", "register", "--accept-tos"], cwd=wgcf_dir, check=True)
+    subprocess.run(["wgcf", "generate"], cwd=wgcf_dir, check=True)
+    prof = wgcf_dir / "wgcf-profile.conf"
+    dest = USER_VPN_DIR / "cloudflare-warp.conf"
+    USER_VPN_DIR.mkdir(parents=True, exist_ok=True)
+    dest.write_text(prof.read_text())
+    os.chmod(dest, 0o600)
+    print(f"  {G}Saved to {dest}!{R}")
+    time.sleep(1.0)
+
+
+def proton_menu():
+    os.system("clear")
+    print(f"{B}============================================================{R}")
+    print(f"{C}             PROTON VPN (FREE NO-LOGS TIER){R}")
+    print(f"{B}============================================================{R}\n")
+    if shutil.which("protonvpn"):
+        print(f"  {Y}[1]{R} Sign in (`protonvpn signin`)")
+        print(f"  {Y}[2]{R} Quick connect (`protonvpn connect`)")
+        print(f"  {Y}[3]{R} Disconnect (`protonvpn disconnect`)")
+        print(f"  {Y}[q]{R} Back\n")
+        ch = input(f"{C}  Select: {R}").strip().lower()
+        if ch == "1":
+            user = input(f"  {C}Proton username/email: {R}").strip()
+            if user:
+                subprocess.run(["protonvpn", "signin", user])
+        elif ch == "2":
+            subprocess.run(["protonvpn", "connect"])
+            refresh_waybar()
+        elif ch == "3":
+            subprocess.run(["protonvpn", "disconnect"])
+            refresh_waybar()
+    else:
+        print(f"  {W}Option A — Official CLI (Free unlimited tier):{R}")
+        print(f"    {Y}sudo pacman -S --needed proton-vpn-cli{R}")
+        print(f"\n  {W}Option B — Standard OpenVPN (.ovpn):{R}")
+        print(f"    Download free server .ovpn from {C}account.protonvpn.com{R}")
+        print(f"    Save into {Y}~/.config/vpn/{R} and it appears in this menu.")
+        input(f"\n  {D}Press Enter...{R}")
+
+
+def tui():
+    USER_VPN_DIR.mkdir(parents=True, exist_ok=True)
+    while True:
+        act = active_vpn()
+        cfgs = get_configs()
+        has_wg = bool(shutil.which("wg-quick"))
+        has_ovpn = bool(shutil.which("openvpn"))
+
+        os.system("clear")
+        print(f"{B}============================================================{R}")
+        print(f"{C}                 TOKYO NIGHT VPN MANAGER{R}")
+        print(f"{B}============================================================{R}\n")
+        if act:
+            print(f"  Status : {G}● Connected — {act['name']}{R} {D}({act['kind']}){R}\n")
+        else:
+            print(f"  Status : {D}○ Disconnected{R}\n")
+
+        print(f"  {P}YOUR CONFIGS{R}  {D}(~/.config/vpn/*.conf | *.ovpn){R}")
+        if not cfgs:
+            print(f"    {D}No .conf or .ovpn files found yet.{R}")
+        for i, c in enumerate(cfgs, 1):
+            is_cur = act and act["name"] == c["name"]
+            mark = f" {G}● active{R}" if is_cur else ""
+            print(f"    {Y}[{i:>2}]{R}  {W}{c['name']:<26}{R} {C}{c['kind']:<10}{R}{mark}")
+        if not has_wg or not has_ovpn:
+            missing = [x for ok, x in ((has_wg, "wireguard-tools systemd-resolvconf"), (has_ovpn, "openvpn")) if not ok]
+            print(f"    {D}Missing backend: {' '.join(missing)}{R}")
+
+        print(f"\n  {P}TRUSTWORTHY FREE PROVIDERS{R}")
+        print(f"    {Y}[w]{R}  Cloudflare WARP (Free WireGuard via wgcf — no account)")
+        print(f"    {Y}[p]{R}  Proton VPN      (Free unlimited no-logs Swiss tier)")
+        if shutil.which("tailscale"):
+            print(f"    {Y}[t]{R}  Tailscale       (Toggle personal mesh VPN)")
+
+        print(f"\n  {P}ACTIONS{R}")
+        print(f"    {Y}[d]{R} Disconnect   {Y}[q]{R} Quit\n")
+        ch = input(f"{C}  Select profile or action: {R}").strip().lower()
+
+        if ch in ("q", ""):
+            break
+        elif ch == "d":
+            disconnect()
+            time.sleep(0.8)
+        elif ch == "w":
+            setup_warp()
+        elif ch == "p":
+            proton_menu()
+        elif ch == "t" and shutil.which("tailscale"):
+            if act and act["kind"] == "tailscale":
+                subprocess.run(["sudo", "tailscale", "down"])
+            else:
+                subprocess.run(["sudo", "tailscale", "up"])
+            refresh_waybar()
+            time.sleep(0.8)
+        elif ch.isdigit() and 1 <= int(ch) <= len(cfgs):
+            c = cfgs[int(ch) - 1]
+            if c["kind"] == "WireGuard" and not has_wg:
+                print(f"\n  {M}Install wireguard-tools & systemd-resolvconf first.{R}")
+                time.sleep(1.5)
+            elif c["kind"] == "OpenVPN" and not has_ovpn:
+                print(f"\n  {M}Install openvpn first.{R}")
+                time.sleep(1.5)
+            else:
+                connect_path(c["path"])
+                time.sleep(1.0)
+
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else "menu"
+    if arg == "--pill":
+        pill_json()
+    elif arg == "--toggle":
+        quick_toggle()
+    elif arg == "--down":
+        disconnect()
+    else:
+        tui()

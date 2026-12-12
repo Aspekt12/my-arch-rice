@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+notify_bar() {
+    local title="$1" pct="$2"
+    gdbus call --session \
+        --dest org.freedesktop.Notifications \
+        --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.Notify \
+        "osd" 0 "" "$title" "" "[]" \
+        "{'x-canonical-private-synchronous': <'osd'>, 'value': <int32 ${pct}>}" \
+        1800 >/dev/null 2>&1 || true
+}
+
+use_swayosd=0
+if command -v swayosd-client >/dev/null 2>&1 && pgrep -x swayosd-server >/dev/null 2>&1; then
+    use_swayosd=1
+fi
+
+case "${1:-}" in
+    vol-up)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --output-volume raise
+        else
+            wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+
+            pct=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{printf "%d", $2*100}')
+            notify_bar "󰕾  Volume  ${pct}%" "$pct"
+        fi
+        ;;
+    vol-down)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --output-volume lower
+        else
+            wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+            pct=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{printf "%d", $2*100}')
+            notify_bar "󰖀  Volume  ${pct}%" "$pct"
+        fi
+        ;;
+    vol-mute)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --output-volume mute-toggle
+        else
+            wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+            if wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q MUTED; then
+                notify_bar "󰝟  Muted" 0
+            else
+                pct=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{printf "%d", $2*100}')
+                notify_bar "󰕾  Volume  ${pct}%" "$pct"
+            fi
+        fi
+        ;;
+    mic-mute)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --input-volume mute-toggle
+        else
+            wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+            if wpctl get-volume @DEFAULT_AUDIO_SOURCE@ | grep -q MUTED; then
+                notify_bar "󰍭  Mic Muted" 0
+            else
+                notify_bar "󰍬  Mic Active" 100
+            fi
+        fi
+        ;;
+    bri-up)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --brightness raise
+        else
+            brightnessctl -e4 -n2 set 5%+ >/dev/null
+            pct=$(brightnessctl -m | awk -F, '{gsub(/%/,"",$4); print $4}')
+            notify_bar "󰃠  Brightness  ${pct}%" "$pct"
+        fi
+        ;;
+    bri-down)
+        if [[ $use_swayosd -eq 1 ]]; then
+            swayosd-client --brightness lower
+        else
+            brightnessctl -e4 -n2 set 5%- >/dev/null
+            pct=$(brightnessctl -m | awk -F, '{gsub(/%/,"",$4); print $4}')
+            notify_bar "󰃟  Brightness  ${pct}%" "$pct"
+        fi
+        ;;
+esac

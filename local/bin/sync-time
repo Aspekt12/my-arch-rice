@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Set timezone, configure low-latency NTP servers, and force accurate NTP sync
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    exec sudo "$0" "$@"
+fi
+
+TZ_NAME="${1:-Europe/Bucharest}"
+
+echo "==> Setting timezone to $TZ_NAME..."
+timedatectl set-timezone "$TZ_NAME"
+timedatectl set-local-rtc 0
+timedatectl set-ntp true
+
+echo "==> Configuring NTP servers in /etc/systemd/timesyncd.conf.d/10-ntp.conf..."
+mkdir -p /etc/systemd/timesyncd.conf.d
+cat <<'CONF' > /etc/systemd/timesyncd.conf.d/10-ntp.conf
+[Time]
+NTP=0.ro.pool.ntp.org 1.ro.pool.ntp.org time.cloudflare.com time.google.com
+FallbackNTP=0.arch.pool.ntp.org 1.arch.pool.ntp.org
+PollIntervalMinSec=16
+PollIntervalMaxSec=256
+CONF
+
+systemctl enable --now systemd-timesyncd.service
+systemctl restart systemd-timesyncd.service
+sleep 1.5
+timedatectl status
+echo "---"
+timedatectl timesync-status

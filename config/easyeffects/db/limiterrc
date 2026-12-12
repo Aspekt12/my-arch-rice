@@ -1,0 +1,6 @@
+[soe][Limiter#0]
+attack=2
+outputGain=-0.5
+oversampling=2
+release=15
+threshold=-1
