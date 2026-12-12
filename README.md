@@ -148,7 +148,7 @@ Tuned specifically for **Intel Comet Lake + NVIDIA Turing (`Quadro T1000`)** hyb
 > **Important:** Review hardware-specific files in `config/hypr/monitors.conf`, `config/hypr/workspaces.conf`, and `system/` before applying on a different machine.
 
 ```bash
-git clone <your-repo-url> my-arch-rice
+git clone https://github.com/Aspekt12/my-arch-rice.git
 cd my-arch-rice
 
 # 1. Install user configs, scripts, dotfiles, and wallpapers (backs up existing files)
